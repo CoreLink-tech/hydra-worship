@@ -31,3 +31,15 @@ Service writes are serialized per destination path. Each write uses a UUID-named
 ## D-0008 — Bible and arrangement semantics
 
 Bible navigation follows the catalog's declared book order and never crosses translation IDs. Imported books and verses are validated as a complete graph. Song arrangements address repeated section occurrences, while generated slides retain both section type and optional label.
+
+## D-0009 — Default song arrangement is section order
+
+When no explicit arrangement is supplied to `songSlides`, slides are generated from the song's sections in declaration order. Each section is selected by its type and 1-based occurrence among sections of the same type. This prevents Verse 2 being rendered as a repeat of Verse 1 and correctly supports authored sequences such as V1 C V2 C B C. Explicit arrangement tokens remain authoritative when provided.
+
+## D-0010 — Scripture slide footer and limits
+
+`scriptureSlides` accepts an options object for maxChars, maxLines and an optional bookNameById map. Footer is always of the form "BookName chapter:verse · TRANSLATION". Slides never exceed the configured character or line limits; long words are hard-split when necessary.
+
+## D-0011 — Milestone order and installer from M2
+
+Milestones are completed and tested sequentially. From Milestone 2 onward every commit that advances the milestone leaves a buildable Windows installer via electron-builder. KJV text is obtained only from a verified public-domain source (eBible.org) with recorded URL, licence and checksum; no other translation text is generated or scraped.

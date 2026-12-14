@@ -158,14 +158,13 @@ describe('Milestone 1 content boundaries', () => {
       [
         {
           translationId: 'KJV',
-          bookId: 'John',
+          bookId: 'john',
           chapter: 3,
           verse: 16,
           text: 'One two three four five six seven eight nine ten.',
         },
       ],
-      12,
-      2,
+      { maxChars: 12, maxLines: 2, bookNameById: { john: 'John' } },
     );
     expect(slides.length).toBeGreaterThan(1);
     for (const slide of slides) {

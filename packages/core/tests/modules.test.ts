@@ -6,6 +6,7 @@ import {
   scriptureSlides,
 } from '../src/index.js';
 import { addItem, createService, reorderItems } from '../src/node.js';
+
 describe('modules', () => {
   it('round trips songs', () => {
     const s = parseLyrics('[Verse 1]\nOne\nTwo\n\n[Chorus]\nSing');
@@ -14,22 +15,26 @@ describe('modules', () => {
       songSlides(s, [{ type: 'verse' }, { type: 'chorus' }], 2),
     ).toHaveLength(2);
   });
-  it('splits scripture', () =>
-    expect(
-      scriptureSlides(
-        [
-          {
-            translationId: 'kjv',
-            bookId: 'john',
-            chapter: 3,
-            verse: 16,
-            text: 'For God so loved the world. This is a sentence.',
-          },
-        ],
-        20,
-        2,
-      ).length,
-    ).toBeGreaterThan(1));
+
+  it('splits scripture respecting limits', () => {
+    const slides = scriptureSlides(
+      [
+        {
+          translationId: 'KJV',
+          bookId: 'john',
+          chapter: 3,
+          verse: 16,
+          text: 'For God so loved the world. This is a sentence.',
+        },
+      ],
+      { maxChars: 20, maxLines: 2, bookNameById: { john: 'John' } },
+    );
+    expect(slides.length).toBeGreaterThan(1);
+    for (const slide of slides) {
+      expect(slide.footer).toBe('John 3:16 · KJV');
+    }
+  });
+
   it('orders service items', () => {
     let s = createService();
     s = addItem(s, { id: 'a', type: 'song', title: 'A', payload: null });
