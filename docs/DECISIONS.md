@@ -55,3 +55,17 @@ NKJV, NIV, AMP and other copyrighted translations are never downloaded, scraped,
 ## D-0014 — Operator vs audience windows
 
 Operator window runs on the primary display and is the only place edits, search and preparation occur. Audience window prefers a non-primary display (projector), goes fullscreen when a second display exists, and receives only explicit live commands (show-slide, blank, logo, clear). Preparing or editing never mutates the audience output.
+
+## D-0015 — Service file location
+
+Operator services are stored under the Electron `userData` directory at
+`services/current.json`, with durable temp-then-rename writes and `.bak`
+recovery. Save and Open are explicit actions; the last service is restored
+on startup when a valid file (or backup) exists.
+
+## D-0016 — Speech worker isolation
+
+Speech recognition runs in a separate OS process (Milestone 3). Crashes
+restart the worker only; the operator and audience windows stay up. All
+auto detections still flow through `CommandController` so manual and
+automatic paths stay identical.

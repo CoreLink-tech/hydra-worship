@@ -157,3 +157,19 @@ button:disabled {
   font-size: clamp(14px, 1.6vw, 28px);
   color: #b0b0b0;
 }
+
+textarea {
+  background: #090a0b;
+  border: 1px solid #535b65;
+  color: #e6e8eb;
+  padding: 8px 10px;
+  border-radius: 4px;
+  resize: vertical;
+}
+aside input {
+  background: #090a0b;
+  border: 1px solid #535b65;
+  color: #e6e8eb;
+  padding: 8px 10px;
+  border-radius: 4px;
+}

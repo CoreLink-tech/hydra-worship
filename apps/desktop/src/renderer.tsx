@@ -11,6 +11,8 @@ import {
   bookNameMap,
   createService,
   addItem,
+  parseLyrics,
+  songSlides,
   type BibleCatalog,
   type Verse,
 } from '@hydra/core';
@@ -117,6 +119,9 @@ function OperatorApp() {
   const [previewIndex, setPreviewIndex] = useState(0);
   const [live, setLive] = useState<LiveState>({ kind: 'empty' });
   const [status, setStatus] = useState('Ready');
+  const [lyricsInput, setLyricsInput] = useState('');
+  const [songTitle, setSongTitle] = useState('');
+
   const typingRef = useRef(false);
   useEffect(() => {
     let cancelled = false;
@@ -369,6 +374,32 @@ function OperatorApp() {
     }
   };
 
+  const onPreviewSong = () => {
+    if (!lyricsInput.trim()) {
+      setStatus('Paste lyrics with [Verse 1] / [Chorus] markers');
+      return;
+    }
+    const song = parseLyrics(lyricsInput);
+    song.title = songTitle.trim() || 'Untitled song';
+    const slides = songSlides(song);
+    setPreviewSlides(slides);
+    setPreviewIndex(0);
+    setStatus(`Song preview: ${song.title} (${slides.length} slides)`);
+  };
+
+  const addSongToService = () => {
+    if (!previewSlides.length) return;
+    const item: ServiceItem = {
+      id: crypto.randomUUID(),
+      type: 'song',
+      title: songTitle.trim() || 'Song',
+      payload: { slides: previewSlides },
+    };
+    setService((s) => addItem(s, item));
+    setStatus(`Added song: ${item.title}`);
+  };
+
+
   const currentPreview = previewSlides[previewIndex];
 
   return (
@@ -440,6 +471,42 @@ function OperatorApp() {
           <button type="button" onClick={addCurrentToService}>
             ＋ Add current to service
           </button>
+          <h2>Songs</h2>
+          <input
+            value={songTitle}
+            onChange={(e) => setSongTitle(e.target.value)}
+            onFocus={() => {
+              typingRef.current = true;
+            }}
+            onBlur={() => {
+              typingRef.current = false;
+            }}
+            placeholder="Song title"
+            aria-label="Song title"
+            style={{ width: '100%', marginBottom: 8 }}
+          />
+          <textarea
+            value={lyricsInput}
+            onChange={(e) => setLyricsInput(e.target.value)}
+            onFocus={() => {
+              typingRef.current = true;
+            }}
+            onBlur={() => {
+              typingRef.current = false;
+            }}
+            placeholder={"[Verse 1]\nLine one\n\n[Chorus]\nSing it"}
+            aria-label="Song lyrics"
+            rows={8}
+            style={{ width: '100%', fontFamily: 'inherit' }}
+          />
+          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            <button type="button" onClick={onPreviewSong}>
+              Preview song
+            </button>
+            <button type="button" onClick={addSongToService}>
+              ＋ Add song
+            </button>
+          </div>
           <ol>
             {service.items.length === 0 ? (
               <li className="muted">No items yet</li>
