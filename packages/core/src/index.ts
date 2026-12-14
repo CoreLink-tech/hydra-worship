@@ -7,3 +7,4 @@ export * from './songs.js';
 export * from './commands.js';
 export * from './import-translation.js';
 export * from './service-model.js';
+export * from './themes.js';

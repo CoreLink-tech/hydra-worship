@@ -16,6 +16,8 @@ import {
   songSlides,
   type BibleCatalog,
   type Verse,
+  DEFAULT_THEME,
+  applyThemeToCss,
 } from '@hydra/core';
 import './style.css';
 
@@ -107,8 +109,9 @@ function AudienceView() {
       </div>
     );
   }
+  const style = applyThemeToCss(DEFAULT_THEME.scripture);
   return (
-    <div className="audience slide-view">
+    <div className="audience slide-view" style={style}>
       <div className="audience-text">{live.slide.text}</div>
       {live.slide.footer ? (
         <div className="audience-footer">{live.slide.footer}</div>
