@@ -6,6 +6,7 @@ import {
   globalShortcut,
 } from 'electron';
 import path from 'node:path';
+import { fork, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -196,6 +197,71 @@ ipcMain.handle('load-service', async () => {
   } catch (err) {
     return { ok: false, error: String(err) };
   }
+});
+
+
+
+let speechWorker: ChildProcess | null = null;
+let speechRestartTimer: ReturnType<typeof setTimeout> | null = null;
+
+function speechWorkerPath(): string {
+  const candidates = [
+    path.join(__dirname, '../speech/worker-stub.mjs'),
+    path.join(__dirname, 'speech/worker-stub.mjs'),
+    path.join(process.resourcesPath ?? '', 'speech/worker-stub.mjs'),
+  ];
+  return candidates[0];
+}
+
+function startSpeechWorker(): void {
+  if (speechWorker && !speechWorker.killed) return;
+  try {
+    const script = speechWorkerPath();
+    speechWorker = fork(script, [], { stdio: ['pipe', 'pipe', 'pipe', 'ipc'] });
+    speechWorker.on('message', (msg) => {
+      operatorWindow?.webContents.send('speech-event', msg);
+    });
+    speechWorker.on('exit', (code) => {
+      operatorWindow?.webContents.send('speech-event', {
+        type: 'log',
+        message: `speech worker exited (${code})`,
+      });
+      speechWorker = null;
+      // Auto-restart after a short delay unless quitting
+      if (!isQuitting) {
+        if (speechRestartTimer) clearTimeout(speechRestartTimer);
+        speechRestartTimer = setTimeout(() => startSpeechWorker(), 1500);
+      }
+    });
+    speechWorker.on('error', (err) => {
+      operatorWindow?.webContents.send('speech-event', {
+        type: 'error',
+        message: String(err),
+      });
+    });
+  } catch (err) {
+    operatorWindow?.webContents.send('speech-event', {
+      type: 'error',
+      message: `Failed to start speech worker: ${String(err)}`,
+    });
+  }
+}
+
+ipcMain.handle('speech-start', async (_e, opts: { deviceId?: string }) => {
+  startSpeechWorker();
+  speechWorker?.send({ type: 'start', deviceId: opts?.deviceId });
+  return { ok: true };
+});
+
+ipcMain.handle('speech-stop', async () => {
+  speechWorker?.send({ type: 'stop' });
+  return { ok: true };
+});
+
+ipcMain.handle('speech-test-wav', async (_e, opts: { path: string; fakeTranscript?: string }) => {
+  startSpeechWorker();
+  speechWorker?.send({ type: 'test-wav', ...opts });
+  return { ok: true };
 });
 
 app.whenReady().then(() => {

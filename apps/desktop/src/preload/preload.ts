@@ -54,4 +54,15 @@ contextBridge.exposeInMainWorld('hydra', {
 
   getDefaultServicePath: (): Promise<string> =>
     ipcRenderer.invoke('get-default-service-path'),
+
+  speechStart: (opts?: { deviceId?: string }) =>
+    ipcRenderer.invoke('speech-start', opts ?? {}),
+  speechStop: () => ipcRenderer.invoke('speech-stop'),
+  speechTestWav: (opts: { path: string; fakeTranscript?: string }) =>
+    ipcRenderer.invoke('speech-test-wav', opts),
+  onSpeechEvent: (handler: (msg: unknown) => void) => {
+    const listener = (_: unknown, msg: unknown) => handler(msg);
+    ipcRenderer.on('speech-event', listener);
+    return () => ipcRenderer.removeListener('speech-event', listener);
+  },
 });

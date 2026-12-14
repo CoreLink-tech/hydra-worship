@@ -69,3 +69,16 @@ Speech recognition runs in a separate OS process (Milestone 3). Crashes
 restart the worker only; the operator and audience windows stay up. All
 auto detections still flow through `CommandController` so manual and
 automatic paths stay identical.
+
+## D-0015 — Browser-safe service model
+
+Pure service helpers (`createService`, `addItem`, `removeItem`, `reorderItems`,
+`isServiceFile`) live in `service-model.ts` and are exported from the browser
+entry. Filesystem save/load remain Node-only in `service.ts` so the renderer
+never pulls `node:fs`.
+
+## D-0016 — Speech worker process isolation
+
+Speech capture and ASR run in a forked child process (`worker-stub.mjs`). If
+the worker exits, main and audience windows keep running and the worker is
+restarted after a short delay. Auto mode is opt-in and off at startup.

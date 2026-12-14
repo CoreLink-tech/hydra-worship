@@ -4,8 +4,10 @@ import {
   serializeLyrics,
   songSlides,
   scriptureSlides,
+  createService,
+  addItem,
+  reorderItems,
 } from '../src/index.js';
-import { addItem, createService, reorderItems } from '../src/node.js';
 
 describe('modules', () => {
   it('round trips songs', () => {

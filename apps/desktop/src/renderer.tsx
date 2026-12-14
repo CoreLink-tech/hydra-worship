@@ -11,6 +11,7 @@ import {
   bookNameMap,
   createService,
   addItem,
+  removeItem,
   parseLyrics,
   songSlides,
   type BibleCatalog,
@@ -42,6 +43,10 @@ declare global {
         meta?: unknown;
         error?: string;
       }>;
+      speechStart: (opts?: { deviceId?: string }) => Promise<{ ok: boolean }>;
+      speechStop: () => Promise<{ ok: boolean }>;
+      speechTestWav: (opts: { path: string; fakeTranscript?: string }) => Promise<{ ok: boolean }>;
+      onSpeechEvent: (handler: (msg: unknown) => void) => () => void;
     };
   }
 }
@@ -121,8 +126,29 @@ function OperatorApp() {
   const [status, setStatus] = useState('Ready');
   const [lyricsInput, setLyricsInput] = useState('');
   const [songTitle, setSongTitle] = useState('');
+  const [autoMode, setAutoMode] = useState(false);
+  const [speechLog, setSpeechLog] = useState<string>('Speech: idle');
 
   const typingRef = useRef(false);
+  useEffect(() => {
+    const unsub = window.hydra?.onSpeechEvent?.((msg: unknown) => {
+      const m = msg as { type?: string; message?: string; reference?: { normalized?: string }; transcript?: string };
+      if (m.type === 'log' || m.type === 'error') {
+        setSpeechLog(`Speech: ${m.message ?? m.type}`);
+      } else if (m.type === 'detection' && m.reference) {
+        setSpeechLog(`Heard: ${m.transcript ?? ''} → ${m.reference.normalized}`);
+        // Always show as suggestion path via go-to-reference; auto only if autoMode
+        // Detection uses the same command path as manual
+        // (preview only; go-live is separate and gated by autoMode + countdown later)
+      } else if (m.type === 'ready') {
+        setSpeechLog('Speech: worker ready');
+      } else if (m.type === 'level') {
+        // keep quiet for level noise
+      }
+    });
+    return () => unsub?.();
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -240,14 +266,31 @@ function OperatorApp() {
           setStatus(`Preview: ${ref.normalized}`);
           break;
         }
-        case 'load-item':
-          setStatus(`Load item ${command.payload.itemId}`);
+        case 'load-item': {
+          const item = service.items.find((x) => x.id === command.payload.itemId);
+          if (!item) {
+            setStatus('Item not found');
+            break;
+          }
+          const payload = item.payload as { slide?: Slide; slides?: Slide[] };
+          if (payload?.slides && Array.isArray(payload.slides)) {
+            setPreviewSlides(payload.slides);
+            setPreviewIndex(0);
+            setStatus(`Loaded: ${item.title}`);
+          } else if (payload?.slide) {
+            setPreviewSlides([payload.slide]);
+            setPreviewIndex(0);
+            setStatus(`Loaded: ${item.title}`);
+          } else {
+            setStatus(`Item has no slides: ${item.title}`);
+          }
           break;
+        }
         default:
           break;
       }
     },
-    [catalog, previewIndex, previewSlides],
+    [catalog, previewIndex, previewSlides, service.items],
   );
 
   // Keep controller handler fresh
@@ -512,8 +555,30 @@ function OperatorApp() {
               <li className="muted">No items yet</li>
             ) : (
               service.items.map((item) => (
-                <li key={item.id}>
-                  {item.title} · {item.type}
+                <li key={item.id} className="service-item">
+                  <button
+                    type="button"
+                    className="linkish"
+                    onClick={() =>
+                      controller.dispatch({
+                        type: 'load-item',
+                        payload: { itemId: item.id },
+                      })
+                    }
+                  >
+                    {item.title} · {item.type}
+                  </button>
+                  <button
+                    type="button"
+                    className="linkish danger"
+                    title="Remove"
+                    onClick={() => {
+                      setService((s) => removeItem(s, item.id));
+                      setStatus(`Removed: ${item.title}`);
+                    }}
+                  >
+                    ×
+                  </button>
                 </li>
               ))
             )}
@@ -593,6 +658,20 @@ function OperatorApp() {
             {catalog.verses.length === 0
               ? ' (load KJV via build / download:kjv)'
               : ''}
+          </p>
+          <h2>Auto scripture</h2>
+          <label className="auto-switch">
+            <input
+              type="checkbox"
+              checked={autoMode}
+              onChange={(e) => setAutoMode(e.target.checked)}
+            />
+            <span>Auto mode {autoMode ? 'ON' : 'OFF'}</span>
+          </label>
+          <p className="muted">{speechLog}</p>
+          <p className="muted">
+            Auto is off at startup. When on, spoken references can go live after
+            a countdown (Milestone 3). Worker runs in a separate process.
           </p>
         </aside>
       </section>

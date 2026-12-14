@@ -12,6 +12,8 @@ files:
 extraResources:
   - from: packages/core/data/kjv.json
     to: data/kjv.json
+  - from: apps/desktop/src/speech/worker-stub.mjs
+    to: speech/worker-stub.mjs
 extraMetadata:
   main: main/main.js
 win:
