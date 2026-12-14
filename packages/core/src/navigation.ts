@@ -1,42 +1,45 @@
 import type { BibleCatalog, Verse } from './types.js';
 import { lookup } from './bible.js';
-export function nextVerse(c: BibleCatalog, v: Verse): Verse | undefined {
-  const all = c.verses
-    .filter((x) => x.translationId === v.translationId)
+function ordered(c: BibleCatalog, translationId: string): Verse[] {
+  const order = new Map(c.books.map((book, index) => [book.id, index]));
+  return c.verses
+    .filter((verse) => verse.translationId === translationId)
     .sort(
       (a, b) =>
-        a.bookId.localeCompare(b.bookId) ||
+        (order.get(a.bookId) ?? Infinity) - (order.get(b.bookId) ?? Infinity) ||
         a.chapter - b.chapter ||
         a.verse - b.verse,
     );
-  return all[
-    all.findIndex(
-      (x) =>
-        x.bookId === v.bookId && x.chapter === v.chapter && x.verse === v.verse,
-    ) + 1
-  ];
 }
-export function previousVerse(c: BibleCatalog, v: Verse): Verse | undefined {
-  const all = c.verses
-    .filter((x) => x.translationId === v.translationId)
-    .sort(
-      (a, b) =>
-        a.bookId.localeCompare(b.bookId) ||
-        a.chapter - b.chapter ||
-        a.verse - b.verse,
-    );
-  return all[
-    all.findIndex(
-      (x) =>
-        x.bookId === v.bookId && x.chapter === v.chapter && x.verse === v.verse,
-    ) - 1
-  ];
+function adjacent(
+  c: BibleCatalog,
+  verse: Verse,
+  offset: number,
+): Verse | undefined {
+  const all = ordered(c, verse.translationId);
+  const index = all.findIndex(
+    (item) =>
+      item.bookId === verse.bookId &&
+      item.chapter === verse.chapter &&
+      item.verse === verse.verse,
+  );
+  return index < 0 ? undefined : all[index + offset];
+}
+export function nextVerse(c: BibleCatalog, verse: Verse): Verse | undefined {
+  return adjacent(c, verse, 1);
+}
+export function previousVerse(
+  c: BibleCatalog,
+  verse: Verse,
+): Verse | undefined {
+  return adjacent(c, verse, -1);
 }
 export function goToVerse(
   c: BibleCatalog,
   bookId: string,
   chapter: number,
   verse: number,
-) {
-  return lookup(c, bookId, chapter, verse);
+  translationId?: string,
+): Verse | undefined {
+  return lookup(c, bookId, chapter, verse, translationId);
 }

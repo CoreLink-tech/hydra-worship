@@ -5,28 +5,36 @@ export function scriptureSlides(
   maxLines = 4,
 ): Slide[] {
   const out: Slide[] = [];
-  for (const v of verses) {
-    const chunks = v.text.split(/(?<=[.!?;])\s+|(?<=,)\s+/);
+  for (const verse of verses) {
+    const words = verse.text.split(/\s+/).filter(Boolean);
     let lines: string[] = [];
-    let len = 0;
+    let chars = 0;
     const flush = () => {
-      if (lines.length)
-        out.push({
-          id: `${v.bookId}-${v.chapter}-${out.length}`,
-          text: lines.join(' '),
-          footer: `${v.bookId} ${v.chapter}:${v.verse} · ${v.translationId}`,
-        });
+      if (!lines.length) return;
+      out.push({
+        id: `${verse.bookId}-${verse.chapter}-${out.length}`,
+        text: lines.join('\n'),
+        footer: `${verse.bookId} ${verse.chapter}:${verse.verse} · ${verse.translationId}`,
+      });
       lines = [];
-      len = 0;
+      chars = 0;
     };
-    for (const c of chunks) {
-      if (
-        lines.length >= maxLines ||
-        len + c.length + (lines.length ? 1 : 0) > maxChars
-      )
-        flush();
-      lines.push(c);
-      len += c.length + 1;
+    for (const word of words) {
+      let remaining = word;
+      while (remaining.length > maxChars) {
+        if (lines.length) flush();
+        out.push({
+          id: `${verse.bookId}-${verse.chapter}-${out.length}`,
+          text: remaining.slice(0, maxChars),
+          footer: `${verse.bookId} ${verse.chapter}:${verse.verse} · ${verse.translationId}`,
+        });
+        remaining = remaining.slice(maxChars);
+      }
+      if (!remaining) continue;
+      const candidate = chars ? `${lines.join(' ')} ${remaining}` : remaining;
+      if (lines.length >= maxLines || candidate.length > maxChars) flush();
+      lines.push(remaining);
+      chars = lines.join(' ').length;
     }
     flush();
   }

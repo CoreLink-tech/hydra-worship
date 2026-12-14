@@ -28,6 +28,7 @@ export type Slide = {
   text: string;
   footer?: string;
   section?: string;
+  sectionLabel?: string;
 };
 export type SongSection = { type: string; label?: string; lines: string[] };
 export type Song = { title: string; sections: SongSection[] };

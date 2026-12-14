@@ -4,6 +4,4 @@ export * from './bible.js';
 export * from './navigation.js';
 export * from './slides.js';
 export * from './songs.js';
-export * from './service.js';
 export * from './commands.js';
-export * from './database.js';

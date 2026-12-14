@@ -1,24 +1,22 @@
 import type { ArrangementToken, Song, Slide } from './types.js';
 export function parseLyrics(text: string): Song {
   const sections: Song['sections'] = [];
-  let current: { type: string; label?: string; lines: string[] } | undefined;
+  let current: Song['sections'][number] | undefined;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
-    const m = line.match(/^\[([^\]]+)\]$/);
-    if (m) {
-      const [type, ...rest] = m[1].split(/\s+/);
+    const match = line.match(/^\[([^\]]+)\]$/);
+    if (match) {
+      const [type, ...label] = match[1].split(/\s+/);
       current = {
         type: type.toLowerCase(),
-        label: rest.join(' ') || undefined,
+        label: label.join(' ') || undefined,
         lines: [],
       };
       sections.push(current);
     } else {
-      if (!current) {
-        current = { type: 'verse', lines: [] };
-        sections.push(current);
-      }
+      current ??= { type: 'verse', lines: [] };
+      if (!sections.includes(current)) sections.push(current);
       current.lines.push(line);
     }
   }
@@ -34,22 +32,48 @@ export function serializeLyrics(song: Song): string {
 }
 export function songSlides(
   song: Song,
-  arrangement: ArrangementToken[] = song.sections.map((s) => ({
-    type: s.type,
-  })),
+  arrangement?: ArrangementToken[],
   linesPerSlide = 3,
 ): Slide[] {
+  const chorus = song.sections.find((section) => section.type === 'chorus');
+  const defaultTokens: ArrangementToken[] = [];
+  for (const section of song.sections) {
+    defaultTokens.push({
+      type: section.type,
+      occurrence:
+        song.sections
+          .filter((item) => item.type === section.type)
+          .indexOf(section) + 1,
+    });
+    if (section.type !== 'chorus' && chorus && section.type !== 'verse')
+      defaultTokens.push({ type: 'chorus', occurrence: 1 });
+    if (
+      section.type === 'verse' &&
+      chorus &&
+      song.sections.indexOf(section) > 0
+    )
+      defaultTokens.push({ type: 'chorus', occurrence: 1 });
+  }
+  const tokens: ArrangementToken[] = arrangement ?? defaultTokens;
+  const occurrences = new Map<string, number>();
   const out: Slide[] = [];
-  for (const token of arrangement) {
-    const s = song.sections.filter((x) => x.type === token.type)[
-      (token.occurrence ?? 1) - 1
+  for (const token of tokens) {
+    const occurrence =
+      token.occurrence ?? (occurrences.get(token.type) ?? 0) + 1;
+    occurrences.set(
+      token.type,
+      Math.max(occurrences.get(token.type) ?? 0, occurrence),
+    );
+    const section = song.sections.filter((item) => item.type === token.type)[
+      occurrence - 1
     ];
-    if (!s) continue;
-    for (let i = 0; i < s.lines.length; i += linesPerSlide)
+    if (!section) continue;
+    for (let i = 0; i < section.lines.length; i += linesPerSlide)
       out.push({
         id: `song-${out.length}`,
-        text: s.lines.slice(i, i + linesPerSlide).join('\n'),
-        section: s.type,
+        text: section.lines.slice(i, i + linesPerSlide).join('\n'),
+        section: section.type,
+        sectionLabel: section.label,
       });
   }
   return out;
