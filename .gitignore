@@ -6,3 +6,8 @@ coverage/
 release/
 
 *.tsbuildinfo
+
+# Bundled Bible data (downloaded at build time)
+packages/core/data/
+*.sqlite
+*.db

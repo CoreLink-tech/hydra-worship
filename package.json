@@ -8,14 +8,15 @@
     "apps/*"
   ],
   "scripts": {
-    "build": "npm run build -w @hydra/core && npm run build -w @hydra/desktop",
+    "build": "npm run download:kjv && npm run build -w @hydra/core && npm run build -w @hydra/desktop",
     "lint": "eslint . --max-warnings=0",
     "format:check": "prettier --check .",
     "typecheck": "tsc -b packages/core apps/desktop/tsconfig.json",
     "test": "vitest run --coverage",
     "test:unit": "vitest run",
     "desktop:dev": "npm run dev -w @hydra/desktop",
-    "dist": "npm run build && electron-builder"
+    "dist": "npm run build && electron-builder",
+    "download:kjv": "node scripts/download-kjv.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

@@ -1,45 +1,463 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import {
+  CommandController,
+  type Command,
+  type ServiceFile,
+  type ServiceItem,
+  type Slide,
+  parseReference,
+  scriptureSlides,
+  bookNameMap,
+  createService,
+  addItem,
+  type BibleCatalog,
+  type Verse,
+} from '@hydra/core';
 import './style.css';
-function App() {
+
+declare global {
+  interface Window {
+    hydra?: {
+      platform: string;
+      isAudience: () => boolean;
+      sendAudienceCommand: (cmd: unknown) => void;
+      onAudienceCommand: (handler: (cmd: unknown) => void) => () => void;
+      onShortcut: (handler: (acc: string) => void) => () => void;
+      registerShortcut: (acc: string) => void;
+      unregisterAllShortcuts: () => void;
+    };
+  }
+}
+
+type LiveState =
+  | { kind: 'empty' }
+  | { kind: 'blank' }
+  | { kind: 'logo' }
+  | { kind: 'slide'; slide: Slide };
+
+const EMPTY_CATALOG: BibleCatalog = { books: [], verses: [] };
+
+function useIsAudience(): boolean {
+  return useMemo(
+    () =>
+      typeof window !== 'undefined' &&
+      (window.hydra?.isAudience?.() ||
+        new URLSearchParams(window.location.search).get('role') === 'audience'),
+    [],
+  );
+}
+
+function AudienceView() {
+  const [live, setLive] = useState<LiveState>({ kind: 'empty' });
+
+  useEffect(() => {
+    const unsub = window.hydra?.onAudienceCommand?.((cmd: unknown) => {
+      const c = cmd as {
+        type: string;
+        payload?: { text?: string; footer?: string; slideId?: string };
+      };
+      if (c.type === 'blank') setLive({ kind: 'blank' });
+      else if (c.type === 'logo') setLive({ kind: 'logo' });
+      else if (c.type === 'clear') setLive({ kind: 'empty' });
+      else if (c.type === 'show-slide' && c.payload) {
+        setLive({
+          kind: 'slide',
+          slide: {
+            id: c.payload.slideId ?? 'live',
+            text: c.payload.text ?? '',
+            footer: c.payload.footer,
+          },
+        });
+      }
+    });
+    return () => unsub?.();
+  }, []);
+
+  if (live.kind === 'blank' || live.kind === 'empty') {
+    return <div className="audience blank" />;
+  }
+  if (live.kind === 'logo') {
+    return (
+      <div className="audience logo">
+        <div className="logo-mark">Hydra.AI Worship</div>
+      </div>
+    );
+  }
+  return (
+    <div className="audience slide-view">
+      <div className="audience-text">{live.slide.text}</div>
+      {live.slide.footer ? (
+        <div className="audience-footer">{live.slide.footer}</div>
+      ) : null}
+    </div>
+  );
+}
+
+function OperatorApp() {
+  const [service, setService] = useState<ServiceFile>(() => createService());
+  const [catalog, setCatalog] = useState<BibleCatalog>(EMPTY_CATALOG);
+  const [refInput, setRefInput] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [previewSlides, setPreviewSlides] = useState<Slide[]>([]);
+  const [previewIndex, setPreviewIndex] = useState(0);
+  const [live, setLive] = useState<LiveState>({ kind: 'empty' });
+  const [status, setStatus] = useState('Ready');
+  const typingRef = useRef(false);
+
+  const controller = useMemo(() => new CommandController(), []);
+
+  const handleCommand = useCallback(
+    (command: Command) => {
+      switch (command.type) {
+        case 'go-live': {
+          const slide = previewSlides[previewIndex];
+          if (!slide) {
+            setStatus('Nothing to send live');
+            return;
+          }
+          setLive({ kind: 'slide', slide });
+          window.hydra?.sendAudienceCommand?.({
+            type: 'show-slide',
+            payload: {
+              slideId: slide.id,
+              text: slide.text,
+              footer: slide.footer,
+            },
+          });
+          setStatus(`Live: ${slide.footer ?? slide.id}`);
+          break;
+        }
+        case 'clear':
+          setLive({ kind: 'empty' });
+          window.hydra?.sendAudienceCommand?.({ type: 'clear' });
+          setStatus('Cleared');
+          break;
+        case 'blank':
+          setLive({ kind: 'blank' });
+          window.hydra?.sendAudienceCommand?.({ type: 'blank' });
+          setStatus('Blank');
+          break;
+        case 'logo':
+          setLive({ kind: 'logo' });
+          window.hydra?.sendAudienceCommand?.({ type: 'logo' });
+          setStatus('Logo');
+          break;
+        case 'next':
+          setPreviewIndex((i) =>
+            previewSlides.length ? Math.min(i + 1, previewSlides.length - 1) : 0,
+          );
+          break;
+        case 'previous':
+          setPreviewIndex((i) => Math.max(i - 1, 0));
+          break;
+        case 'show-slide':
+          // reserved for item load
+          break;
+        case 'go-to-reference': {
+          const ref = command.payload;
+          const nameMap = bookNameMap(catalog);
+          const verses: Verse[] = [];
+          const start = ref.startVerse ?? 1;
+          const end = ref.endVerse ?? start;
+          for (let v = start; v <= end; v++) {
+            const found = catalog.verses.find(
+              (x) =>
+                x.bookId === ref.bookId &&
+                x.chapter === ref.chapter &&
+                x.verse === v &&
+                x.translationId === 'KJV',
+            );
+            if (found) verses.push(found);
+          }
+          if (!verses.length) {
+            setStatus(`No verses for ${ref.normalized}`);
+            return;
+          }
+          const slides = scriptureSlides(verses, {
+            bookNameById: nameMap,
+          });
+          setPreviewSlides(slides);
+          setPreviewIndex(0);
+          setStatus(`Preview: ${ref.normalized}`);
+          break;
+        }
+        case 'load-item':
+          setStatus(`Load item ${command.payload.itemId}`);
+          break;
+        default:
+          break;
+      }
+    },
+    [catalog, previewIndex, previewSlides],
+  );
+
+  // Keep controller handler fresh
+  useEffect(() => {
+    controller.setHandler(handleCommand);
+  }, [controller, handleCommand]);
+
+  // Keyboard: Right, Left, Space, B, L, C, Esc — only when not typing
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (typingRef.current) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const key = e.key;
+      if (key === 'ArrowRight' || key === ' ') {
+        e.preventDefault();
+        controller.dispatch({ type: 'next' });
+      } else if (key === 'ArrowLeft') {
+        e.preventDefault();
+        controller.dispatch({ type: 'previous' });
+      } else if (key === 'b' || key === 'B') {
+        e.preventDefault();
+        controller.dispatch({ type: 'blank' });
+      } else if (key === 'l' || key === 'L') {
+        e.preventDefault();
+        controller.dispatch({ type: 'logo' });
+      } else if (key === 'c' || key === 'C') {
+        e.preventDefault();
+        controller.dispatch({ type: 'clear' });
+      } else if (key === 'Escape') {
+        e.preventDefault();
+        controller.dispatch({ type: 'clear' });
+      } else if (key === 'Enter' && e.ctrlKey) {
+        e.preventDefault();
+        controller.goLive({ slideId: previewSlides[previewIndex]?.id ?? '' });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [controller, previewIndex, previewSlides]);
+
+  const onRefSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const result = parseReference(refInput, catalog);
+    if (!result.ok) {
+      setStatus(result.reason);
+      return;
+    }
+    controller.dispatch({ type: 'go-to-reference', payload: result.reference });
+  };
+
+  const onSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchInput.trim();
+    if (!q) {
+      setStatus('Empty search');
+      return;
+    }
+    // Simple word search → first matching verse as reference
+    const hits = catalog.verses.filter(
+      (v) =>
+        v.translationId === 'KJV' &&
+        v.text.toLowerCase().includes(q.toLowerCase()),
+    );
+    if (!hits.length) {
+      setStatus('No results');
+      setPreviewSlides([]);
+      return;
+    }
+    const v = hits[0];
+    const book = catalog.books.find((b) => b.id === v.bookId);
+    controller.dispatch({
+      type: 'go-to-reference',
+      payload: {
+        bookId: v.bookId,
+        bookName: book?.name ?? v.bookId,
+        chapter: v.chapter,
+        startVerse: v.verse,
+        endVerse: v.verse,
+        normalized: `${book?.name ?? v.bookId} ${v.chapter}:${v.verse}`,
+        confidence: 1,
+      },
+    });
+    setStatus(`${hits.length} hit(s); showing first`);
+  };
+
+  const addCurrentToService = () => {
+    const slide = previewSlides[previewIndex];
+    if (!slide) return;
+    const item: ServiceItem = {
+      id: crypto.randomUUID(),
+      type: 'scripture',
+      title: slide.footer ?? slide.id,
+      payload: { slide },
+    };
+    setService((s) => addItem(s, item));
+    setStatus(`Added: ${item.title}`);
+  };
+
+  const currentPreview = previewSlides[previewIndex];
+
   return (
     <main>
       <header>
         <strong>Hydra.AI Worship</strong>
-        <span>Service: Untitled · Saved locally</span>
-        <button>Blank</button>
-        <button>Logo</button>
-        <button>Clear</button>
+        <span>
+          Service: {service.name} · {service.items.length} item(s) · {status}
+        </span>
+        <button
+          type="button"
+          onClick={() => controller.dispatch({ type: 'blank' })}
+        >
+          Blank
+        </button>
+        <button
+          type="button"
+          onClick={() => controller.dispatch({ type: 'logo' })}
+        >
+          Logo
+        </button>
+        <button
+          type="button"
+          onClick={() => controller.clear({ reason: 'operator' })}
+        >
+          Clear
+        </button>
       </header>
+
       <section className="workspace">
         <aside>
           <h2>Service order</h2>
-          <p>＋ Add item</p>
+          <form className="ref-form" onSubmit={onRefSubmit}>
+            <input
+              value={refInput}
+              onChange={(e) => setRefInput(e.target.value)}
+              onFocus={() => {
+                typingRef.current = true;
+              }}
+              onBlur={() => {
+                typingRef.current = false;
+              }}
+              placeholder="John 3:16"
+              aria-label="Bible reference"
+            />
+            <button type="submit">Preview</button>
+          </form>
+          <form className="ref-form" onSubmit={onSearch}>
+            <input
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              onFocus={() => {
+                typingRef.current = true;
+              }}
+              onBlur={() => {
+                typingRef.current = false;
+              }}
+              placeholder="Search words…"
+              aria-label="Word search"
+            />
+            <button type="submit">Search</button>
+          </form>
+          <button type="button" onClick={addCurrentToService}>
+            ＋ Add current to service
+          </button>
           <ol>
-            <li>Welcome · Announcement</li>
-            <li>John 3:16 · Scripture</li>
-            <li>Build My Life · Song</li>
+            {service.items.length === 0 ? (
+              <li className="muted">No items yet</li>
+            ) : (
+              service.items.map((item) => (
+                <li key={item.id}>
+                  {item.title} · {item.type}
+                </li>
+              ))
+            )}
           </ol>
         </aside>
+
         <article>
           <h2>Slide preview</h2>
           <div className="slide">
-            For God so loved the world.<small>John 3:16 · KJV</small>
+            {currentPreview ? (
+              <>
+                {currentPreview.text}
+                {currentPreview.footer ? (
+                  <small>{currentPreview.footer}</small>
+                ) : null}
+              </>
+            ) : (
+              <span className="muted">Type a reference and press Preview</span>
+            )}
           </div>
           <nav>
-            <button>Previous</button>
-            <button className="live">GO LIVE</button>
-            <button>Next</button>
+            <button
+              type="button"
+              onClick={() => controller.dispatch({ type: 'previous' })}
+              disabled={!previewSlides.length}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              className="live"
+              onClick={() =>
+                controller.goLive({
+                  slideId: currentPreview?.id ?? '',
+                })
+              }
+              disabled={!currentPreview}
+            >
+              GO LIVE
+            </button>
+            <button
+              type="button"
+              onClick={() => controller.dispatch({ type: 'next' })}
+              disabled={!previewSlides.length}
+            >
+              Next
+            </button>
           </nav>
+          <p className="muted">
+            Keys: ← → Space · B blank · L logo · C / Esc clear · Ctrl+Enter live
+            (disabled while typing)
+          </p>
         </article>
+
         <aside>
           <h2>Live output</h2>
-          <div className="monitor">No live slide</div>
-          <h3>Next</h3>
-          <div className="next">Ready</div>
+          <div className="monitor">
+            {live.kind === 'slide' ? (
+              <>
+                <div>{live.slide.text}</div>
+                <small>{live.slide.footer}</small>
+              </>
+            ) : live.kind === 'blank' ? (
+              '(blank)'
+            ) : live.kind === 'logo' ? (
+              'Logo'
+            ) : (
+              'No live slide'
+            )}
+          </div>
+          <h3>Next in preview</h3>
+          <div className="next">
+            {previewSlides[previewIndex + 1]?.text?.slice(0, 80) ?? '—'}
+          </div>
+          <p className="muted">
+            Catalog: {catalog.verses.length} verses
+            {catalog.verses.length === 0
+              ? ' (load KJV via build / download:kjv)'
+              : ''}
+          </p>
         </aside>
       </section>
       <footer>Scripture · Songs · Media · Announcements</footer>
     </main>
   );
 }
+
+function App() {
+  const audience = useIsAudience();
+  return audience ? <AudienceView /> : <OperatorApp />;
+}
+
 createRoot(document.getElementById('root')!).render(<App />);

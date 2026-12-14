@@ -43,3 +43,15 @@ When no explicit arrangement is supplied to `songSlides`, slides are generated f
 ## D-0011 — Milestone order and installer from M2
 
 Milestones are completed and tested sequentially. From Milestone 2 onward every commit that advances the milestone leaves a buildable Windows installer via electron-builder. KJV text is obtained only from a verified public-domain source (eBible.org) with recorded URL, licence and checksum; no other translation text is generated or scraped.
+
+## D-0012 — KJV acquisition at build time
+
+Full KJV (66 books, 31,102 verses, no Apocrypha) is downloaded by `scripts/download-kjv.mjs` from the midvash/bible-data public-domain dataset (1769 text lineage). The file is written to `packages/core/data/kjv.json`, which is gitignored. SHA-256 may be pinned via `KJV_SHA256`. Verse text is never authored or generated inside the repository. Provenance is recorded in THIRD_PARTY.md.
+
+## D-0013 — Licensed translation importer only
+
+NKJV, NIV, AMP and other copyrighted translations are never downloaded, scraped, bundled or generated. Operators supply JSON or CSV files they are licensed to use. The importer validates schema and records source/licence metadata on the translation record. KJV text must never be labelled as another translation.
+
+## D-0014 — Operator vs audience windows
+
+Operator window runs on the primary display and is the only place edits, search and preparation occur. Audience window prefers a non-primary display (projector), goes fullscreen when a second display exists, and receives only explicit live commands (show-slide, blank, logo, clear). Preparing or editing never mutates the audience output.
