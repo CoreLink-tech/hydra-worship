@@ -26,6 +26,12 @@ declare global {
       onShortcut: (handler: (acc: string) => void) => () => void;
       registerShortcut: (acc: string) => void;
       unregisterAllShortcuts: () => void;
+      loadBibleCatalog: () => Promise<{
+        books: BibleCatalog['books'];
+        verses: BibleCatalog['verses'];
+        meta?: unknown;
+        error?: string;
+      }>;
     };
   }
 }
@@ -104,6 +110,27 @@ function OperatorApp() {
   const [live, setLive] = useState<LiveState>({ kind: 'empty' });
   const [status, setStatus] = useState('Ready');
   const typingRef = useRef(false);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await window.hydra?.loadBibleCatalog?.();
+        if (cancelled || !data) return;
+        if (data.error) {
+          setStatus(data.error);
+          return;
+        }
+        setCatalog({ books: data.books ?? [], verses: data.verses ?? [] });
+        setStatus(`KJV loaded: ${data.verses?.length ?? 0} verses`);
+      } catch (err) {
+        if (!cancelled) setStatus(`Bible load failed: ${String(err)}`);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
 
   const controller = useMemo(() => new CommandController(), []);
 

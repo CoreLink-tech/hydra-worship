@@ -9,6 +9,9 @@ files:
   - from: apps/desktop/dist-electron
     to: .
   - package.json
+extraResources:
+  - from: packages/core/data/kjv.json
+    to: data/kjv.json
 extraMetadata:
   main: main/main.js
 win:

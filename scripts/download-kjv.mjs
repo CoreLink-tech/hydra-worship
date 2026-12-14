@@ -22,7 +22,7 @@ const SOURCE_URL =
   'https://raw.githubusercontent.com/midvash/bible-data/main/versions/en/kjv/kjv.json';
 // We compute checksum after download; record expected once known.
 // First run will print the sha256 so it can be pinned.
-const EXPECTED_SHA256 = process.env.KJV_SHA256 || null;
+const EXPECTED_SHA256 = process.env.KJV_SHA256 || "952c4b97e500261f183afa82d997909139797d6830fe464d1d7b45a7c130397d";
 
 const BOOK_ID_MAP = {
   Genesis: 'genesis',

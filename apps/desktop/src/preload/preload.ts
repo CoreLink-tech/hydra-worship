@@ -1,7 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 export type AudienceCommand =
-  | { type: 'show-slide'; payload: { slideId: string; text: string; footer?: string } }
+  | {
+      type: 'show-slide';
+      payload: { slideId: string; text: string; footer?: string };
+    }
   | { type: 'blank' }
   | { type: 'logo' }
   | { type: 'clear' };
@@ -34,4 +37,7 @@ contextBridge.exposeInMainWorld('hydra', {
   unregisterAllShortcuts: () => {
     ipcRenderer.send('unregister-all-shortcuts');
   },
+
+  loadBibleCatalog: (): Promise<unknown> =>
+    ipcRenderer.invoke('load-bible-catalog'),
 });

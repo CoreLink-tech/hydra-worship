@@ -116,6 +116,28 @@ function handleDisplayChange(): void {
   }
 }
 
+
+ipcMain.handle('load-bible-catalog', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  // Dev: repo packages/core/data/kjv.json ; packaged: resources
+  const candidates = [
+    join(app.getAppPath(), '..', '..', 'packages', 'core', 'data', 'kjv.json'),
+    join(app.getAppPath(), 'data', 'kjv.json'),
+    join(process.resourcesPath ?? '', 'data', 'kjv.json'),
+    join(__dirname, '..', '..', '..', '..', 'packages', 'core', 'data', 'kjv.json'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      const raw = JSON.parse(await readFile(candidate, 'utf8'));
+      return { books: raw.books, verses: raw.verses, meta: raw.meta };
+    } catch {
+      // try next
+    }
+  }
+  return { books: [], verses: [], meta: null, error: 'KJV data not found. Run npm run download:kjv' };
+});
+
 app.whenReady().then(() => {
   createOperatorWindow();
   createAudienceWindow();
