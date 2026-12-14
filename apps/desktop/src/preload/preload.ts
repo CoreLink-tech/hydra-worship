@@ -40,4 +40,18 @@ contextBridge.exposeInMainWorld('hydra', {
 
   loadBibleCatalog: (): Promise<unknown> =>
     ipcRenderer.invoke('load-bible-catalog'),
+
+  saveService: (service: unknown): Promise<{ ok: boolean; path?: string; error?: string }> =>
+    ipcRenderer.invoke('save-service', service),
+
+  loadService: (): Promise<{
+    ok: boolean;
+    service?: unknown;
+    path?: string;
+    backupUsed?: boolean;
+    error?: string;
+  }> => ipcRenderer.invoke('load-service'),
+
+  getDefaultServicePath: (): Promise<string> =>
+    ipcRenderer.invoke('get-default-service-path'),
 });

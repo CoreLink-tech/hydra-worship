@@ -26,6 +26,14 @@ declare global {
       onShortcut: (handler: (acc: string) => void) => () => void;
       registerShortcut: (acc: string) => void;
       unregisterAllShortcuts: () => void;
+      saveService: (service: unknown) => Promise<{ ok: boolean; path?: string; error?: string }>;
+      loadService: () => Promise<{
+        ok: boolean;
+        service?: unknown;
+        path?: string;
+        backupUsed?: boolean;
+        error?: string;
+      }>;
       loadBibleCatalog: () => Promise<{
         books: BibleCatalog['books'];
         verses: BibleCatalog['verses'];
@@ -130,6 +138,24 @@ function OperatorApp() {
       cancelled = true;
     };
   }, []);
+  // Auto-load last service (if any)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const result = await window.hydra?.loadService?.();
+      if (cancelled || !result?.ok || !result.service) return;
+      setService(result.service as ServiceFile);
+      setStatus(
+        result.backupUsed
+          ? `Recovered from backup`
+          : `Restored last service`,
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
 
 
   const controller = useMemo(() => new CommandController(), []);
@@ -323,6 +349,26 @@ function OperatorApp() {
     setStatus(`Added: ${item.title}`);
   };
 
+  const onSave = async () => {
+    const result = await window.hydra?.saveService?.(service);
+    if (result?.ok) setStatus(`Saved: ${result.path ?? 'ok'}`);
+    else setStatus(`Save failed: ${result?.error ?? 'unknown'}`);
+  };
+
+  const onLoad = async () => {
+    const result = await window.hydra?.loadService?.();
+    if (result?.ok && result.service) {
+      setService(result.service as ServiceFile);
+      setStatus(
+        result.backupUsed
+          ? `Loaded backup: ${result.path}`
+          : `Loaded: ${result.path}`,
+      );
+    } else {
+      setStatus(`Open failed: ${result?.error ?? 'no file'}`);
+    }
+  };
+
   const currentPreview = previewSlides[previewIndex];
 
   return (
@@ -332,6 +378,12 @@ function OperatorApp() {
         <span>
           Service: {service.name} · {service.items.length} item(s) · {status}
         </span>
+        <button type="button" onClick={() => void onSave()}>
+          Save
+        </button>
+        <button type="button" onClick={() => void onLoad()}>
+          Open
+        </button>
         <button
           type="button"
           onClick={() => controller.dispatch({ type: 'blank' })}

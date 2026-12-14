@@ -138,6 +138,66 @@ ipcMain.handle('load-bible-catalog', async () => {
   return { books: [], verses: [], meta: null, error: 'KJV data not found. Run npm run download:kjv' };
 });
 
+
+ipcMain.handle('get-default-service-path', async () => {
+  const { join } = await import('node:path');
+  return join(app.getPath('userData'), 'services', 'current.json');
+});
+
+ipcMain.handle('save-service', async (_e, service: unknown) => {
+  try {
+    const { open, rename, copyFile, readFile, mkdir } = await import('node:fs/promises');
+    const { dirname, basename, join } = await import('node:path');
+    const { randomUUID } = await import('node:crypto');
+    const path = join(app.getPath('userData'), 'services', 'current.json');
+    await mkdir(dirname(path), { recursive: true });
+    const tmp = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
+    const handle = await open(tmp, 'w');
+    try {
+      await handle.writeFile(JSON.stringify(service, null, 2), 'utf8');
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    try {
+      const existing = await readFile(path, 'utf8');
+      const parsed = JSON.parse(existing);
+      if (parsed && parsed.schemaVersion === 1) {
+        await copyFile(path, `${path}.bak`);
+      }
+    } catch {
+      // no valid primary to back up
+    }
+    await rename(tmp, path);
+    return { ok: true, path };
+  } catch (err) {
+    return { ok: false, error: String(err) };
+  }
+});
+
+ipcMain.handle('load-service', async () => {
+  try {
+    const { readFile } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const path = join(app.getPath('userData'), 'services', 'current.json');
+    let backupUsed = false;
+    let raw: string;
+    try {
+      raw = await readFile(path, 'utf8');
+      const value = JSON.parse(raw);
+      if (!value || value.schemaVersion !== 1) throw new Error('invalid schema');
+    } catch {
+      raw = await readFile(`${path}.bak`, 'utf8');
+      const value = JSON.parse(raw);
+      if (!value || value.schemaVersion !== 1) throw new Error('invalid backup');
+      backupUsed = true;
+    }
+    return { ok: true, service: JSON.parse(raw), path, backupUsed };
+  } catch (err) {
+    return { ok: false, error: String(err) };
+  }
+});
+
 app.whenReady().then(() => {
   createOperatorWindow();
   createAudienceWindow();
