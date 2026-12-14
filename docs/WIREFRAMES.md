@@ -22,15 +22,15 @@ These greyscale, static HTML wireframes target a 1920×1080 operator screen. The
 
 ## Live-operation shortcuts
 
-| Action | Shortcut | Expected boundary behaviour |
-|---|---|---|
-| Next slide | Right Arrow | At the final slide, retain the current slide and announce the boundary. |
-| Previous slide | Left Arrow | At the first slide, retain the current slide and announce the boundary. |
-| Blank output | B | Hide audience content while retaining the prepared state. |
-| Logo | L | Show the configured logo, or a neutral placeholder if none is configured. |
-| Clear output | C | Clear to black without changing the service order. |
-| Go live | Space | Send the prepared slide; if output is unavailable, preserve the existing audience slide. |
-| Emergency stop | Esc | Exit the active modal/action without changing live output. |
+| Action         | Shortcut    | Expected boundary behaviour                                                              |
+| -------------- | ----------- | ---------------------------------------------------------------------------------------- |
+| Next slide     | Right Arrow | At the final slide, retain the current slide and announce the boundary.                  |
+| Previous slide | Left Arrow  | At the first slide, retain the current slide and announce the boundary.                  |
+| Blank output   | B           | Hide audience content while retaining the prepared state.                                |
+| Logo           | L           | Show the configured logo, or a neutral placeholder if none is configured.                |
+| Clear output   | C           | Clear to black without changing the service order.                                       |
+| Go live        | Space       | Send the prepared slide; if output is unavailable, preserve the existing audience slide. |
+| Emergency stop | Esc         | Exit the active modal/action without changing live output.                               |
 
 ## Screen flow
 

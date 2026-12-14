@@ -1,0 +1,41 @@
+import { describe, it, expect } from 'vitest';
+import {
+  parseLyrics,
+  serializeLyrics,
+  songSlides,
+  scriptureSlides,
+  createService,
+  addItem,
+  reorderItems,
+} from '../src/index.js';
+describe('modules', () => {
+  it('round trips songs', () => {
+    const s = parseLyrics('[Verse 1]\nOne\nTwo\n\n[Chorus]\nSing');
+    expect(serializeLyrics(s)).toContain('[verse 1]');
+    expect(
+      songSlides(s, [{ type: 'verse' }, { type: 'chorus' }], 2),
+    ).toHaveLength(2);
+  });
+  it('splits scripture', () =>
+    expect(
+      scriptureSlides(
+        [
+          {
+            translationId: 'kjv',
+            bookId: 'john',
+            chapter: 3,
+            verse: 16,
+            text: 'For God so loved the world. This is a sentence.',
+          },
+        ],
+        20,
+        2,
+      ).length,
+    ).toBeGreaterThan(1));
+  it('orders service items', () => {
+    let s = createService();
+    s = addItem(s, { id: 'a', type: 'song', title: 'A', payload: null });
+    s = addItem(s, { id: 'b', type: 'media', title: 'B', payload: null });
+    expect(reorderItems(s, 0, 1).items[0].id).toBe('b');
+  });
+});

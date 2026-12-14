@@ -1,0 +1,37 @@
+{
+  "name": "hydra-worship",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Offline-first worship presentation core and desktop shell",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @hydra/core && npm run build -w @hydra/desktop",
+    "lint": "eslint . --max-warnings=0",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc -b packages/core apps/desktop/tsconfig.json",
+    "test": "vitest run --coverage",
+    "test:unit": "vitest run",
+    "desktop:dev": "npm run dev -w @hydra/desktop",
+    "dist": "npm run build -w @hydra/desktop && electron-builder"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@typescript-eslint/eslint-plugin": "^8.18.0",
+    "@typescript-eslint/parser": "^8.18.0",
+    "@vitest/coverage-v8": "^2.1.8",
+    "electron-builder": "^25.1.8",
+    "eslint": "^9.16.0",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8",
+    "vite": "^6.0.5",
+    "@vitejs/plugin-react": "^4.3.4"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

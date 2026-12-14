@@ -1,0 +1,11 @@
+appId: ai.hydra.worship
+productName: Hydra.AI Worship
+directories:
+  output: release
+files:
+  - apps/desktop/dist/**
+win:
+  target: nsis
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true

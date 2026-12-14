@@ -1,11 +1,17 @@
 # Hydra.AI Worship
 
-Clean-room Phase 0 workspace for an offline-first Windows desktop worship presentation application. This repository is intentionally separate from the existing `Hydra.Ai-worship` checkout.
+Offline-first, clean-room worship presentation workspace. Phase 0 wireframes are in `docs/wireframes/`; Phase 1 core implementation is in `packages/core`, with a minimal React/Vite shell in `apps/desktop`.
 
-## Current checkpoint
+## Commands
 
-**Phase 0 — wireframes complete.** See [`docs/WIREFRAMES.md`](docs/WIREFRAMES.md) and [`docs/REPORT-0.md`](docs/REPORT-0.md). Implementation must not proceed to Phase 1 until reviewer approval.
+```bash
+npm install
+npm run lint
+npm run format:check
+npm run typecheck
+npm run test:unit
+npm run build
+npm run dist
+```
 
-## Local preview
-
-The wireframes are static HTML and require no build step. Open any file in `docs/wireframes/` in a browser, or serve the repository with a local static server. No runtime network access is required.
+The core includes deterministic Bible references and spoken-form normalization, navigation, scripture/song slides, service persistence with backup recovery, SQLite schema creation, and a typed command boundary. The desktop shell is intentionally minimal. Electron main/preload multi-display behavior, Playwright Electron tests, installer smoke testing, and a verified bundled KJV dataset remain documented limitations in [`docs/REPORT-1.md`](docs/REPORT-1.md).
