@@ -60,6 +60,10 @@ contextBridge.exposeInMainWorld('hydra', {
   speechStop: () => ipcRenderer.invoke('speech-stop'),
   speechTestWav: (opts: { path: string; fakeTranscript?: string }) =>
     ipcRenderer.invoke('speech-test-wav', opts),
+  importMedia: (sourcePath: string) =>
+    ipcRenderer.invoke('import-media', sourcePath),
+  chooseMediaFile: () => ipcRenderer.invoke('choose-media-file'),
+
   onSpeechEvent: (handler: (msg: unknown) => void) => {
     const listener = (_: unknown, msg: unknown) => handler(msg);
     ipcRenderer.on('speech-event', listener);

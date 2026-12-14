@@ -264,6 +264,37 @@ ipcMain.handle('speech-test-wav', async (_e, opts: { path: string; fakeTranscrip
   return { ok: true };
 });
 
+
+ipcMain.handle('import-media', async (_e, sourcePath: string) => {
+  try {
+    const { copyFile, mkdir } = await import('node:fs/promises');
+    const { basename, join, extname } = await import('node:path');
+    const { randomUUID } = await import('node:crypto');
+    const lib = join(app.getPath('userData'), 'media');
+    await mkdir(lib, { recursive: true });
+    const ext = extname(sourcePath);
+    const dest = join(lib, `${randomUUID()}${ext}`);
+    await copyFile(sourcePath, dest);
+    return { ok: true, path: dest, name: basename(sourcePath) };
+  } catch (err) {
+    return { ok: false, error: String(err) };
+  }
+});
+
+ipcMain.handle('choose-media-file', async () => {
+  const { dialog } = await import('electron');
+  const result = await dialog.showOpenDialog({
+    properties: ['openFile'],
+    filters: [
+      { name: 'Media', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'mp4'] },
+      { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] },
+      { name: 'Video', extensions: ['mp4'] },
+    ],
+  });
+  if (result.canceled || !result.filePaths[0]) return { ok: false };
+  return { ok: true, path: result.filePaths[0] };
+});
+
 app.whenReady().then(() => {
   createOperatorWindow();
   createAudienceWindow();

@@ -47,6 +47,8 @@ declare global {
       speechStop: () => Promise<{ ok: boolean }>;
       speechTestWav: (opts: { path: string; fakeTranscript?: string }) => Promise<{ ok: boolean }>;
       onSpeechEvent: (handler: (msg: unknown) => void) => () => void;
+      importMedia: (sourcePath: string) => Promise<{ ok: boolean; path?: string; name?: string; error?: string }>;
+      chooseMediaFile: () => Promise<{ ok: boolean; path?: string }>;
     };
   }
 }
@@ -569,6 +571,28 @@ function OperatorApp() {
             </button>
             <button type="button" onClick={addSongToService}>
               ＋ Add song
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const picked = await window.hydra?.chooseMediaFile?.();
+                if (!picked?.ok || !picked.path) return;
+                const imported = await window.hydra?.importMedia?.(picked.path);
+                if (imported?.ok && imported.path) {
+                  const item: ServiceItem = {
+                    id: crypto.randomUUID(),
+                    type: 'media',
+                    title: imported.name ?? 'Media',
+                    payload: { path: imported.path },
+                  };
+                  setService((s) => addItem(s, item));
+                  setStatus(`Imported media: ${item.title}`);
+                } else {
+                  setStatus(`Media import failed: ${imported?.error ?? 'unknown'}`);
+                }
+              }}
+            >
+              ＋ Import media
             </button>
           </div>
           <ol>
