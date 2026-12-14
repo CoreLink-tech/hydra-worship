@@ -2,10 +2,22 @@ appId: ai.hydra.worship
 productName: Hydra.AI Worship
 directories:
   output: release
+  buildResources: build
 files:
-  - apps/desktop/dist/**
+  - from: apps/desktop/dist
+    to: renderer
+  - from: apps/desktop/dist-electron
+    to: .
+  - package.json
+extraMetadata:
+  main: main/main.js
 win:
-  target: nsis
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: HydraAIWorship-Setup-${version}.${ext}
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true

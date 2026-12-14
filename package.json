@@ -15,7 +15,7 @@
     "test": "vitest run --coverage",
     "test:unit": "vitest run",
     "desktop:dev": "npm run dev -w @hydra/desktop",
-    "dist": "npm run build -w @hydra/desktop && electron-builder"
+    "dist": "npm run build && electron-builder"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
