@@ -133,6 +133,7 @@ function OperatorApp() {
   const [songTitle, setSongTitle] = useState('');
   const [autoMode, setAutoMode] = useState(false);
   const [speechLog, setSpeechLog] = useState<string>('Speech: idle');
+  const [announcementText, setAnnouncementText] = useState('');
 
   const typingRef = useRef(false);
   useEffect(() => {
@@ -598,6 +599,66 @@ function OperatorApp() {
               ＋ Import media
             </button>
           </div>
+          <h2>Announcement</h2>
+          <textarea
+            value={announcementText}
+            onChange={(e) => setAnnouncementText(e.target.value)}
+            onFocus={() => { typingRef.current = true; }}
+            onBlur={() => { typingRef.current = false; }}
+            placeholder="Welcome / notices (one paragraph per slide)"
+            rows={4}
+            style={{ width: '100%', fontFamily: 'inherit' }}
+          />
+          <button
+            type="button"
+            style={{ marginTop: 8 }}
+            onClick={() => {
+              const parts = announcementText
+                .split(/\n\s*\n/)
+                .map((s) => s.trim())
+                .filter(Boolean);
+              if (!parts.length) {
+                setStatus('Empty announcement');
+                return;
+              }
+              const slides = parts.map((text, i) => ({
+                id: `ann-${i}`,
+                text,
+                footer: 'Announcement',
+              }));
+              setPreviewSlides(slides);
+              setPreviewIndex(0);
+              setStatus(`Announcement: ${slides.length} slide(s)`);
+            }}
+          >
+            Preview announcement
+          </button>
+          <button
+            type="button"
+            style={{ marginTop: 8, marginLeft: 8 }}
+            onClick={() => {
+              const parts = announcementText
+                .split(/\n\s*\n/)
+                .map((s) => s.trim())
+                .filter(Boolean);
+              if (!parts.length) return;
+              const slides = parts.map((text, i) => ({
+                id: `ann-${i}`,
+                text,
+                footer: 'Announcement',
+              }));
+              const item: ServiceItem = {
+                id: crypto.randomUUID(),
+                type: 'announcement',
+                title: parts[0].slice(0, 40) || 'Announcement',
+                payload: { slides },
+              };
+              setService((s) => addItem(s, item));
+              setStatus(`Added announcement`);
+            }}
+          >
+            ＋ Add announcement
+          </button>
           <ol>
             {service.items.length === 0 ? (
               <li className="muted">No items yet</li>
