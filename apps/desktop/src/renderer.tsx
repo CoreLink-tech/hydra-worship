@@ -136,10 +136,31 @@ function OperatorApp() {
       if (m.type === 'log' || m.type === 'error') {
         setSpeechLog(`Speech: ${m.message ?? m.type}`);
       } else if (m.type === 'detection' && m.reference) {
-        setSpeechLog(`Heard: ${m.transcript ?? ''} → ${m.reference.normalized}`);
-        // Always show as suggestion path via go-to-reference; auto only if autoMode
-        // Detection uses the same command path as manual
-        // (preview only; go-live is separate and gated by autoMode + countdown later)
+        const ref = m.reference as {
+          bookId: string;
+          bookName: string;
+          chapter: number;
+          startVerse?: number;
+          endVerse?: number;
+          normalized: string;
+          confidence: number;
+        };
+        setSpeechLog(`Heard: ${m.transcript ?? ''} → ${ref.normalized}`);
+        // Same typed command path as manual entry
+        controller.dispatch({
+          type: 'go-to-reference',
+          payload: {
+            bookId: ref.bookId,
+            bookName: ref.bookName,
+            chapter: ref.chapter,
+            startVerse: ref.startVerse,
+            endVerse: ref.endVerse,
+            normalized: ref.normalized,
+            confidence: ref.confidence,
+          },
+        });
+        // Auto go-live with countdown is Milestone 3 completion; for now
+        // detection only fills preview (safe default while auto is opt-in).
       } else if (m.type === 'ready') {
         setSpeechLog('Speech: worker ready');
       } else if (m.type === 'level') {
@@ -147,7 +168,7 @@ function OperatorApp() {
       }
     });
     return () => unsub?.();
-  }, []);
+  }, [controller]);
 
   useEffect(() => {
     let cancelled = false;
