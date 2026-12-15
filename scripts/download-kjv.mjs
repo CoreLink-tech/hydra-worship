@@ -25,7 +25,7 @@ const SOURCE_LABEL =
   'eBible.org eng-kjv2006 VPL (Crosswire / eBible standardized 1769 KJV, protocanon only)';
 // Pin after first verified download; override with KJV_SHA256 env for the zip or final json
 const EXPECTED_JSON_SHA256 =
-  process.env.KJV_SHA256 || "c75e07f421246a07d8f5b87e275d015bfb73fe02b5eec37a879d6023bbc07c6f";
+  process.env.KJV_SHA256 || "2ea889f7d63074d62ba4d0ef0b77266c2607d94c3430dd9b51e936a4a07dfb09";
 
 const OSIS_TO_ID = {
   GEN: ['genesis', 'Genesis'],
@@ -199,6 +199,17 @@ async function main() {
     );
   }
 
+  // Hash only stable content (books + verses). meta.downloadedAt changes every run.
+  const contentHash = sha256(
+    Buffer.from(JSON.stringify({ books, verses }), 'utf8'),
+  );
+  console.log('Content SHA-256 (books+verses):', contentHash);
+  if (EXPECTED_JSON_SHA256 && contentHash !== EXPECTED_JSON_SHA256) {
+    throw new Error(
+      `Checksum mismatch. Expected ${EXPECTED_JSON_SHA256}, got ${contentHash}`,
+    );
+  }
+
   const catalog = {
     meta: {
       id: 'kjv',
@@ -210,6 +221,7 @@ async function main() {
       sourceUrl: SOURCE_URL,
       verseCount: verses.length,
       bookCount: books.length,
+      contentSha256: contentHash,
       downloadedAt: new Date().toISOString(),
     },
     books,
@@ -217,19 +229,12 @@ async function main() {
   };
 
   const out = JSON.stringify(catalog);
-  const hash = sha256(Buffer.from(out, 'utf8'));
-  console.log('JSON SHA-256:', hash);
-  if (EXPECTED_JSON_SHA256 && hash !== EXPECTED_JSON_SHA256) {
-    throw new Error(
-      `Checksum mismatch. Expected ${EXPECTED_JSON_SHA256}, got ${hash}`,
-    );
-  }
   await writeFile(OUT_FILE, out, 'utf8');
   console.log(
     `Wrote ${OUT_FILE} (${books.length} books, ${verses.length} verses)`,
   );
   if (!EXPECTED_JSON_SHA256) {
-    console.log('Pin with KJV_SHA256=' + hash);
+    console.log('Pin with KJV_SHA256=' + contentHash);
   }
 }
 
