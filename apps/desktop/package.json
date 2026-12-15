@@ -2,7 +2,6 @@
   "name": "@hydra/desktop",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
   "main": "dist-electron/main/main.js",
   "scripts": {
     "dev": "vite",

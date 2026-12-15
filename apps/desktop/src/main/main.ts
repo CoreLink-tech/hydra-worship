@@ -4,28 +4,41 @@ import {
   screen,
   ipcMain,
   globalShortcut,
+  dialog,
 } from 'electron';
 import path from 'node:path';
 import { fork, type ChildProcess } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import {
+  readFile,
+  open,
+  rename,
+  copyFile,
+  mkdir,
+} from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Compiled as CommonJS — __dirname is available natively. Do not use import.meta.url.
 
 let operatorWindow: BrowserWindow | null = null;
 let audienceWindow: BrowserWindow | null = null;
 let isQuitting = false;
+let speechWorker: ChildProcess | null = null;
+let speechRestartTimer: ReturnType<typeof setTimeout> | null = null;
 
 const isDev = !app.isPackaged;
 
 function getPreloadPath(): string {
-  return path.join(__dirname, '../preload/preload.js');
+  return path.join(__dirname, '..', 'preload', 'preload.js');
 }
 
-function getRendererUrl(): string {
+function getRendererUrl(role?: 'audience'): string {
   if (isDev) {
-    return process.env.VITE_DEV_SERVER_URL ?? 'http://localhost:5173';
+    const base = process.env.VITE_DEV_SERVER_URL ?? 'http://localhost:5173';
+    return role === 'audience' ? `${base}?role=audience` : base;
   }
-  return `file://${path.join(__dirname, '../renderer/index.html')}`;
+  const file = path.join(__dirname, '..', 'renderer', 'index.html');
+  const url = `file://${file}`;
+  return role === 'audience' ? `${url}?role=audience` : url;
 }
 
 function createOperatorWindow(): void {
@@ -45,7 +58,7 @@ function createOperatorWindow(): void {
     show: false,
   });
   operatorWindow.once('ready-to-show', () => operatorWindow?.show());
-  operatorWindow.loadURL(getRendererUrl() + (isDev ? '' : ''));
+  void operatorWindow.loadURL(getRendererUrl());
   operatorWindow.on('closed', () => {
     operatorWindow = null;
     if (!isQuitting) app.quit();
@@ -55,104 +68,118 @@ function createOperatorWindow(): void {
 function createAudienceWindow(): void {
   const displays = screen.getAllDisplays();
   const primary = screen.getPrimaryDisplay();
-  // Prefer a non-primary display for the audience / projector
-  const external =
-    displays.find((d) => d.id !== primary.id) ?? primary;
+  const hasExternal = displays.some((d) => d.id !== primary.id);
+  const external = displays.find((d) => d.id !== primary.id) ?? primary;
 
-  audienceWindow = new BrowserWindow({
-    x: external.bounds.x,
-    y: external.bounds.y,
-    width: external.bounds.width,
-    height: external.bounds.height,
-    frame: false,
-    fullscreen: displays.length > 1,
-    title: 'Hydra.AI Worship — Audience',
-    webPreferences: {
-      preload: getPreloadPath(),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
-    show: false,
-    backgroundColor: '#000000',
-  });
+  if (hasExternal) {
+    audienceWindow = new BrowserWindow({
+      x: external.bounds.x,
+      y: external.bounds.y,
+      width: external.bounds.width,
+      height: external.bounds.height,
+      frame: false,
+      fullscreen: true,
+      title: 'Hydra.AI Worship — Audience',
+      webPreferences: {
+        preload: getPreloadPath(),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+      show: false,
+      backgroundColor: '#000000',
+    });
+  } else {
+    // One screen only: small framed preview that does not cover the operator
+    audienceWindow = new BrowserWindow({
+      width: 640,
+      height: 360,
+      x: primary.workArea.x + primary.workAreaSize.width - 660,
+      y: primary.workArea.y + primary.workAreaSize.height - 400,
+      frame: true,
+      fullscreen: false,
+      title: 'Hydra.AI Worship — Audience (preview)',
+      webPreferences: {
+        preload: getPreloadPath(),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+      show: false,
+      backgroundColor: '#000000',
+    });
+  }
 
   audienceWindow.once('ready-to-show', () => {
     audienceWindow?.show();
-    if (displays.length > 1) {
-      audienceWindow?.setFullScreen(true);
-    }
+    if (hasExternal) audienceWindow?.setFullScreen(true);
   });
-
-  // Load the same renderer; the page can detect role via query or IPC
-  const url = getRendererUrl() + (isDev ? '?role=audience' : '?role=audience');
-  audienceWindow.loadURL(url);
-
+  void audienceWindow.loadURL(getRendererUrl('audience'));
   audienceWindow.on('closed', () => {
     audienceWindow = null;
   });
 }
 
 function handleDisplayChange(): void {
-  // Projector unplugged / reconnected
   const displays = screen.getAllDisplays();
-  if (audienceWindow && !audienceWindow.isDestroyed()) {
-    if (displays.length === 1) {
-      // Only one screen: keep audience window but do not force fullscreen
-      audienceWindow.setFullScreen(false);
-      const primary = screen.getPrimaryDisplay();
-      audienceWindow.setBounds({
-        x: primary.workArea.x + 20,
-        y: primary.workArea.y + 20,
-        width: Math.min(960, primary.workAreaSize.width - 40),
-        height: Math.min(540, primary.workAreaSize.height - 40),
-      });
-    } else {
-      const primary = screen.getPrimaryDisplay();
-      const external =
-        displays.find((d) => d.id !== primary.id) ?? primary;
-      audienceWindow.setBounds(external.bounds);
-      audienceWindow.setFullScreen(true);
-    }
+  if (!audienceWindow || audienceWindow.isDestroyed()) return;
+  const primary = screen.getPrimaryDisplay();
+  if (displays.length === 1) {
+    audienceWindow.setFullScreen(false);
+    audienceWindow.setMenuBarVisibility(true);
+    audienceWindow.setBounds({
+      x: primary.workArea.x + primary.workAreaSize.width - 660,
+      y: primary.workArea.y + primary.workAreaSize.height - 400,
+      width: 640,
+      height: 360,
+    });
+  } else {
+    const external = displays.find((d) => d.id !== primary.id) ?? primary;
+    audienceWindow.setBounds(external.bounds);
+    audienceWindow.setFullScreen(true);
   }
 }
 
-
 ipcMain.handle('load-bible-catalog', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const { join } = await import('node:path');
-  // Dev: repo packages/core/data/kjv.json ; packaged: resources
   const candidates = [
-    join(app.getAppPath(), '..', '..', 'packages', 'core', 'data', 'kjv.json'),
-    join(app.getAppPath(), 'data', 'kjv.json'),
-    join(process.resourcesPath ?? '', 'data', 'kjv.json'),
-    join(__dirname, '..', '..', '..', '..', 'packages', 'core', 'data', 'kjv.json'),
+    path.join(app.getAppPath(), '..', '..', 'packages', 'core', 'data', 'kjv.json'),
+    path.join(app.getAppPath(), 'data', 'kjv.json'),
+    path.join(process.resourcesPath ?? '', 'data', 'kjv.json'),
+    path.join(__dirname, '..', '..', '..', '..', 'packages', 'core', 'data', 'kjv.json'),
+    path.join(__dirname, '..', '..', '..', 'packages', 'core', 'data', 'kjv.json'),
   ];
   for (const candidate of candidates) {
     try {
-      const raw = JSON.parse(await readFile(candidate, 'utf8'));
+      const raw = JSON.parse(await readFile(candidate, 'utf8')) as {
+        books: unknown;
+        verses: unknown;
+        meta?: unknown;
+      };
       return { books: raw.books, verses: raw.verses, meta: raw.meta };
     } catch {
       // try next
     }
   }
-  return { books: [], verses: [], meta: null, error: 'KJV data not found. Run npm run download:kjv' };
+  return {
+    books: [],
+    verses: [],
+    meta: null,
+    error: 'KJV data not found. Run npm run download:kjv',
+  };
 });
 
-
 ipcMain.handle('get-default-service-path', async () => {
-  const { join } = await import('node:path');
-  return join(app.getPath('userData'), 'services', 'current.json');
+  return path.join(app.getPath('userData'), 'services', 'current.json');
 });
 
 ipcMain.handle('save-service', async (_e, service: unknown) => {
   try {
-    const { open, rename, copyFile, readFile, mkdir } = await import('node:fs/promises');
-    const { dirname, basename, join } = await import('node:path');
-    const { randomUUID } = await import('node:crypto');
-    const path = join(app.getPath('userData'), 'services', 'current.json');
-    await mkdir(dirname(path), { recursive: true });
-    const tmp = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
+    const dest = path.join(app.getPath('userData'), 'services', 'current.json');
+    await mkdir(path.dirname(dest), { recursive: true });
+    const tmp = path.join(
+      path.dirname(dest),
+      `.${path.basename(dest)}.${randomUUID()}.tmp`,
+    );
     const handle = await open(tmp, 'w');
     try {
       await handle.writeFile(JSON.stringify(service, null, 2), 'utf8');
@@ -161,16 +188,16 @@ ipcMain.handle('save-service', async (_e, service: unknown) => {
       await handle.close();
     }
     try {
-      const existing = await readFile(path, 'utf8');
-      const parsed = JSON.parse(existing);
+      const existing = await readFile(dest, 'utf8');
+      const parsed = JSON.parse(existing) as { schemaVersion?: number };
       if (parsed && parsed.schemaVersion === 1) {
-        await copyFile(path, `${path}.bak`);
+        await copyFile(dest, `${dest}.bak`);
       }
     } catch {
-      // no valid primary to back up
+      // no valid primary
     }
-    await rename(tmp, path);
-    return { ok: true, path };
+    await rename(tmp, dest);
+    return { ok: true, path: dest };
   } catch (err) {
     return { ok: false, error: String(err) };
   }
@@ -178,37 +205,30 @@ ipcMain.handle('save-service', async (_e, service: unknown) => {
 
 ipcMain.handle('load-service', async () => {
   try {
-    const { readFile } = await import('node:fs/promises');
-    const { join } = await import('node:path');
-    const path = join(app.getPath('userData'), 'services', 'current.json');
+    const dest = path.join(app.getPath('userData'), 'services', 'current.json');
     let backupUsed = false;
     let raw: string;
     try {
-      raw = await readFile(path, 'utf8');
-      const value = JSON.parse(raw);
+      raw = await readFile(dest, 'utf8');
+      const value = JSON.parse(raw) as { schemaVersion?: number };
       if (!value || value.schemaVersion !== 1) throw new Error('invalid schema');
     } catch {
-      raw = await readFile(`${path}.bak`, 'utf8');
-      const value = JSON.parse(raw);
+      raw = await readFile(`${dest}.bak`, 'utf8');
+      const value = JSON.parse(raw) as { schemaVersion?: number };
       if (!value || value.schemaVersion !== 1) throw new Error('invalid backup');
       backupUsed = true;
     }
-    return { ok: true, service: JSON.parse(raw), path, backupUsed };
+    return { ok: true, service: JSON.parse(raw), path: dest, backupUsed };
   } catch (err) {
     return { ok: false, error: String(err) };
   }
 });
 
-
-
-let speechWorker: ChildProcess | null = null;
-let speechRestartTimer: ReturnType<typeof setTimeout> | null = null;
-
 function speechWorkerPath(): string {
   const candidates = [
-    path.join(__dirname, '../speech/worker-stub.mjs'),
-    path.join(__dirname, 'speech/worker-stub.mjs'),
-    path.join(process.resourcesPath ?? '', 'speech/worker-stub.mjs'),
+    path.join(__dirname, '..', 'speech', 'worker-stub.mjs'),
+    path.join(__dirname, 'speech', 'worker-stub.mjs'),
+    path.join(process.resourcesPath ?? '', 'speech', 'worker-stub.mjs'),
   ];
   return candidates[0];
 }
@@ -227,7 +247,6 @@ function startSpeechWorker(): void {
         message: `speech worker exited (${code})`,
       });
       speechWorker = null;
-      // Auto-restart after a short delay unless quitting
       if (!isQuitting) {
         if (speechRestartTimer) clearTimeout(speechRestartTimer);
         speechRestartTimer = setTimeout(() => startSpeechWorker(), 1500);
@@ -258,31 +277,29 @@ ipcMain.handle('speech-stop', async () => {
   return { ok: true };
 });
 
-ipcMain.handle('speech-test-wav', async (_e, opts: { path: string; fakeTranscript?: string }) => {
-  startSpeechWorker();
-  speechWorker?.send({ type: 'test-wav', ...opts });
-  return { ok: true };
-});
-
+ipcMain.handle(
+  'speech-test-wav',
+  async (_e, opts: { path: string; fakeTranscript?: string }) => {
+    startSpeechWorker();
+    speechWorker?.send({ type: 'test-wav', ...opts });
+    return { ok: true };
+  },
+);
 
 ipcMain.handle('import-media', async (_e, sourcePath: string) => {
   try {
-    const { copyFile, mkdir } = await import('node:fs/promises');
-    const { basename, join, extname } = await import('node:path');
-    const { randomUUID } = await import('node:crypto');
-    const lib = join(app.getPath('userData'), 'media');
+    const lib = path.join(app.getPath('userData'), 'media');
     await mkdir(lib, { recursive: true });
-    const ext = extname(sourcePath);
-    const dest = join(lib, `${randomUUID()}${ext}`);
+    const ext = path.extname(sourcePath);
+    const dest = path.join(lib, `${randomUUID()}${ext}`);
     await copyFile(sourcePath, dest);
-    return { ok: true, path: dest, name: basename(sourcePath) };
+    return { ok: true, path: dest, name: path.basename(sourcePath) };
   } catch (err) {
     return { ok: false, error: String(err) };
   }
 });
 
 ipcMain.handle('choose-media-file', async () => {
-  const { dialog } = await import('electron');
   const result = await dialog.showOpenDialog({
     properties: ['openFile'],
     filters: [
@@ -303,8 +320,6 @@ app.whenReady().then(() => {
   screen.on('display-removed', handleDisplayChange);
   screen.on('display-metrics-changed', handleDisplayChange);
 
-  // Global shortcuts are registered only when not typing in inputs
-  // (renderer will forward when appropriate via IPC)
   ipcMain.on('register-shortcut', (_e, accelerator: string) => {
     try {
       globalShortcut.register(accelerator, () => {
@@ -319,7 +334,6 @@ app.whenReady().then(() => {
     globalShortcut.unregisterAll();
   });
 
-  // Forward live commands from operator to audience
   ipcMain.on('audience-command', (_e, command: unknown) => {
     if (audienceWindow && !audienceWindow.isDestroyed()) {
       audienceWindow.webContents.send('audience-command', command);
@@ -330,6 +344,7 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   isQuitting = true;
   globalShortcut.unregisterAll();
+  speechWorker?.kill();
 });
 
 app.on('window-all-closed', () => {

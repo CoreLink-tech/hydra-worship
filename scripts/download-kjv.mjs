@@ -1,198 +1,225 @@
 #!/usr/bin/env node
 /**
  * Download verified public-domain KJV (66 books, 31,102 verses) at build time.
- * Source: midvash/bible-data (derived from public-domain 1769 KJV / eBible lineage).
+ * Source: eBible.org eng-kjv2006 (Crosswire / eBible standardized 1769 text).
+ * Uses the VPL (verse-per-line) archive so LORD orthography is preserved.
  * Never commit the resulting data file; verify checksum before use.
  *
  * Usage: node scripts/download-kjv.mjs
  * Output: packages/core/data/kjv.json (gitignored)
  */
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile, readFile, access } from 'node:fs/promises';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..');
 const OUT_DIR = join(ROOT, 'packages', 'core', 'data');
 const OUT_FILE = join(OUT_DIR, 'kjv.json');
 
-// midvash whole-Bible JSON (public domain)
-const SOURCE_URL =
-  'https://raw.githubusercontent.com/midvash/bible-data/main/versions/en/kjv/kjv.json';
-// We compute checksum after download; record expected once known.
-// First run will print the sha256 so it can be pinned.
-const EXPECTED_SHA256 = process.env.KJV_SHA256 || "952c4b97e500261f183afa82d997909139797d6830fe464d1d7b45a7c130397d";
+const SOURCE_URL = 'https://ebible.org/Scriptures/eng-kjv2006_vpl.zip';
+const SOURCE_LABEL =
+  'eBible.org eng-kjv2006 VPL (Crosswire / eBible standardized 1769 KJV, protocanon only)';
+// Pin after first verified download; override with KJV_SHA256 env for the zip or final json
+const EXPECTED_JSON_SHA256 =
+  process.env.KJV_SHA256 || "c75e07f421246a07d8f5b87e275d015bfb73fe02b5eec37a879d6023bbc07c6f";
 
-const BOOK_ID_MAP = {
-  Genesis: 'genesis',
-  Exodus: 'exodus',
-  Leviticus: 'leviticus',
-  Numbers: 'numbers',
-  Deuteronomy: 'deuteronomy',
-  Joshua: 'joshua',
-  Judges: 'judges',
-  Ruth: 'ruth',
-  '1 Samuel': '1 samuel',
-  '2 Samuel': '2 samuel',
-  '1 Kings': '1 kings',
-  '2 Kings': '2 kings',
-  '1 Chronicles': '1 chronicles',
-  '2 Chronicles': '2 chronicles',
-  Ezra: 'ezra',
-  Nehemiah: 'nehemiah',
-  Esther: 'esther',
-  Job: 'job',
-  Psalms: 'psalms',
-  Proverbs: 'proverbs',
-  Ecclesiastes: 'ecclesiastes',
-  'Song of Solomon': 'song of solomon',
-  Isaiah: 'isaiah',
-  Jeremiah: 'jeremiah',
-  Lamentations: 'lamentations',
-  Ezekiel: 'ezekiel',
-  Daniel: 'daniel',
-  Hosea: 'hosea',
-  Joel: 'joel',
-  Amos: 'amos',
-  Obadiah: 'obadiah',
-  Jonah: 'jonah',
-  Micah: 'micah',
-  Nahum: 'nahum',
-  Habakkuk: 'habakkuk',
-  Zephaniah: 'zephaniah',
-  Haggai: 'haggai',
-  Zechariah: 'zechariah',
-  Malachi: 'malachi',
-  Matthew: 'matthew',
-  Mark: 'mark',
-  Luke: 'luke',
-  John: 'john',
-  Acts: 'acts',
-  Romans: 'romans',
-  '1 Corinthians': '1 corinthians',
-  '2 Corinthians': '2 corinthians',
-  Galatians: 'galatians',
-  Ephesians: 'ephesians',
-  Philippians: 'philippians',
-  Colossians: 'colossians',
-  '1 Thessalonians': '1 thessalonians',
-  '2 Thessalonians': '2 thessalonians',
-  '1 Timothy': '1 timothy',
-  '2 Timothy': '2 timothy',
-  Titus: 'titus',
-  Philemon: 'philemon',
-  Hebrews: 'hebrews',
-  James: 'james',
-  '1 Peter': '1 peter',
-  '2 Peter': '2 peter',
-  '1 John': '1 john',
-  '2 John': '2 john',
-  '3 John': '3 john',
-  Jude: 'jude',
-  Revelation: 'revelation',
+const OSIS_TO_ID = {
+  GEN: ['genesis', 'Genesis'],
+  EXO: ['exodus', 'Exodus'],
+  LEV: ['leviticus', 'Leviticus'],
+  NUM: ['numbers', 'Numbers'],
+  DEU: ['deuteronomy', 'Deuteronomy'],
+  JOS: ['joshua', 'Joshua'],
+  JDG: ['judges', 'Judges'],
+  RUT: ['ruth', 'Ruth'],
+  '1SA': ['1 samuel', '1 Samuel'],
+  '2SA': ['2 samuel', '2 Samuel'],
+  '1KI': ['1 kings', '1 Kings'],
+  '2KI': ['2 kings', '2 Kings'],
+  '1CH': ['1 chronicles', '1 Chronicles'],
+  '2CH': ['2 chronicles', '2 Chronicles'],
+  EZR: ['ezra', 'Ezra'],
+  NEH: ['nehemiah', 'Nehemiah'],
+  EST: ['esther', 'Esther'],
+  JOB: ['job', 'Job'],
+  PSA: ['psalms', 'Psalms'],
+  PRO: ['proverbs', 'Proverbs'],
+  ECC: ['ecclesiastes', 'Ecclesiastes'],
+  SOL: ['song of solomon', 'Song of Solomon'],
+  ISA: ['isaiah', 'Isaiah'],
+  JER: ['jeremiah', 'Jeremiah'],
+  LAM: ['lamentations', 'Lamentations'],
+  EZE: ['ezekiel', 'Ezekiel'],
+  DAN: ['daniel', 'Daniel'],
+  HOS: ['hosea', 'Hosea'],
+  JOE: ['joel', 'Joel'],
+  AMO: ['amos', 'Amos'],
+  OBA: ['obadiah', 'Obadiah'],
+  JON: ['jonah', 'Jonah'],
+  MIC: ['micah', 'Micah'],
+  NAH: ['nahum', 'Nahum'],
+  HAB: ['habakkuk', 'Habakkuk'],
+  ZEP: ['zephaniah', 'Zephaniah'],
+  HAG: ['haggai', 'Haggai'],
+  ZEC: ['zechariah', 'Zechariah'],
+  MAL: ['malachi', 'Malachi'],
+  MAT: ['matthew', 'Matthew'],
+  MAR: ['mark', 'Mark'],
+  LUK: ['luke', 'Luke'],
+  JOH: ['john', 'John'],
+  ACT: ['acts', 'Acts'],
+  ROM: ['romans', 'Romans'],
+  '1CO': ['1 corinthians', '1 Corinthians'],
+  '2CO': ['2 corinthians', '2 Corinthians'],
+  GAL: ['galatians', 'Galatians'],
+  EPH: ['ephesians', 'Ephesians'],
+  PHI: ['philippians', 'Philippians'],
+  COL: ['colossians', 'Colossians'],
+  '1TH': ['1 thessalonians', '1 Thessalonians'],
+  '2TH': ['2 thessalonians', '2 Thessalonians'],
+  '1TI': ['1 timothy', '1 Timothy'],
+  '2TI': ['2 timothy', '2 Timothy'],
+  TIT: ['titus', 'Titus'],
+  PHM: ['philemon', 'Philemon'],
+  HEB: ['hebrews', 'Hebrews'],
+  JAM: ['james', 'James'],
+  '1PE': ['1 peter', '1 Peter'],
+  '2PE': ['2 peter', '2 Peter'],
+  '1JO': ['1 john', '1 John'],
+  '2JO': ['2 john', '2 John'],
+  '3JO': ['3 john', '3 John'],
+  JUD: ['jude', 'Jude'],
+  REV: ['revelation', 'Revelation'],
 };
-
-async function download(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Download failed ${res.status}: ${url}`);
-  return Buffer.from(await res.arrayBuffer());
-}
 
 function sha256(buf) {
   return createHash('sha256').update(buf).digest('hex');
 }
 
-function convert(raw) {
-  // midvash format: { version, name, language, license, books: [{ book, bookId, englishName, chapters: [{ chapter, verses: [{ number, text }] }] }] }
-  const books = [];
-  const verses = [];
-  let verseCount = 0;
+async function download(url, dest) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Download failed ${res.status}: ${url}`);
+  const file = createWriteStream(dest);
+  await pipeline(res.body, file);
+}
 
-  for (const b of raw.books || []) {
-    const english = b.englishName || b.book;
-    const id = BOOK_ID_MAP[english] || String(english).toLowerCase();
-    const chapterLens = (b.chapters || []).map(
-      (ch) => (ch.verses || []).length,
-    );
-    books.push({
-      id,
-      name: english,
-      aliases: [],
-      chapters: chapterLens,
-    });
-    for (const ch of b.chapters || []) {
-      for (const v of ch.verses || []) {
-        verses.push({
-          translationId: 'KJV',
-          bookId: id,
-          chapter: ch.chapter,
-          verse: v.number,
-          text: String(v.text || '').trim(),
-        });
-        verseCount++;
-      }
+function parseVpl(text) {
+  const bookOrder = [];
+  const bookMeta = new Map(); // id -> { name, chapters: Map<ch, maxVerse> }
+  const verses = [];
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    // GEN 1:1 text...
+    const m = line.match(/^([A-Z0-9]+)\s+(\d+):(\d+)\s+(.*)$/);
+    if (!m) continue;
+    const [, code, chStr, vsStr, textBody] = m;
+    const mapping = OSIS_TO_ID[code];
+    if (!mapping) continue;
+    const [id, name] = mapping;
+    if (!bookMeta.has(id)) {
+      bookMeta.set(id, { name, chapters: new Map() });
+      bookOrder.push(id);
     }
+    const chapter = Number(chStr);
+    const verse = Number(vsStr);
+    // Strip USFM-ish pilcrow and bracket markers used in VPL for italics
+    let clean = textBody.replace(/^¶\s*/, '').replace(/\[|\]/g, '').trim();
+    const meta = bookMeta.get(id);
+    meta.chapters.set(
+      chapter,
+      Math.max(meta.chapters.get(chapter) ?? 0, verse),
+    );
+    verses.push({
+      translationId: 'KJV',
+      bookId: id,
+      chapter,
+      verse,
+      text: clean,
+    });
   }
+
+  const books = bookOrder.map((id) => {
+    const meta = bookMeta.get(id);
+    const maxCh = Math.max(...meta.chapters.keys());
+    const chapters = [];
+    for (let c = 1; c <= maxCh; c++) chapters.push(meta.chapters.get(c) ?? 0);
+    return { id, name: meta.name, aliases: [], chapters };
+  });
+
+  return { books, verses };
+}
+
+async function main() {
+  await mkdir(OUT_DIR, { recursive: true });
+  const work = join(tmpdir(), `hydra-kjv-${process.pid}`);
+  await mkdir(work, { recursive: true });
+  const zipPath = join(work, 'eng-kjv2006_vpl.zip');
+
+  console.log('Downloading', SOURCE_URL);
+  await download(SOURCE_URL, zipPath);
+  const zipBuf = await readFile(zipPath);
+  console.log('ZIP SHA-256:', sha256(zipBuf));
+
+  execFileSync('unzip', ['-qo', zipPath, '-d', work]);
+  const vplPath = join(work, 'eng-kjv2006_vpl.txt');
+  const vplText = await readFile(vplPath, 'utf8');
+  const { books, verses } = parseVpl(vplText);
 
   if (books.length !== 66) {
     throw new Error(`Expected 66 books, got ${books.length}`);
   }
-  if (verseCount !== 31102) {
-    console.warn(`Warning: expected 31102 verses, got ${verseCount}`);
+  if (verses.length !== 31102) {
+    console.warn(`Warning: expected 31102 verses, got ${verses.length}`);
   }
 
-  return {
+  const sample = verses.find(
+    (v) => v.bookId === 'genesis' && v.chapter === 2 && v.verse === 4,
+  );
+  if (!sample || !sample.text.includes('LORD')) {
+    throw new Error(
+      `Orthography check failed: Genesis 2:4 should contain LORD, got: ${sample?.text}`,
+    );
+  }
+
+  const catalog = {
     meta: {
       id: 'kjv',
       name: 'King James Version',
       language: 'en',
-      license: 'Public domain (US; UK Crown rights may apply to printing)',
-      source:
-        'https://github.com/midvash/bible-data (versions/en/kjv) — public-domain 1769 KJV text',
+      license:
+        'Public domain (US; UK Crown rights may apply to commercial printing)',
+      source: SOURCE_LABEL,
       sourceUrl: SOURCE_URL,
-      verseCount,
+      verseCount: verses.length,
       bookCount: books.length,
       downloadedAt: new Date().toISOString(),
     },
     books,
     verses,
   };
-}
 
-async function main() {
-  await mkdir(OUT_DIR, { recursive: true });
-
-  let buf;
-  try {
-    await access(OUT_FILE);
-    console.log('Existing', OUT_FILE, '— re-downloading to verify…');
-  } catch {
-    // none
-  }
-
-  console.log('Downloading', SOURCE_URL);
-  buf = await download(SOURCE_URL);
-  const hash = sha256(buf);
-  console.log('SHA-256:', hash);
-
-  if (EXPECTED_SHA256 && hash !== EXPECTED_SHA256) {
+  const out = JSON.stringify(catalog);
+  const hash = sha256(Buffer.from(out, 'utf8'));
+  console.log('JSON SHA-256:', hash);
+  if (EXPECTED_JSON_SHA256 && hash !== EXPECTED_JSON_SHA256) {
     throw new Error(
-      `Checksum mismatch. Expected ${EXPECTED_SHA256}, got ${hash}`,
+      `Checksum mismatch. Expected ${EXPECTED_JSON_SHA256}, got ${hash}`,
     );
   }
-
-  const raw = JSON.parse(buf.toString('utf8'));
-  const catalog = convert(raw);
-  const out = JSON.stringify(catalog);
   await writeFile(OUT_FILE, out, 'utf8');
   console.log(
-    `Wrote ${OUT_FILE} (${catalog.meta.bookCount} books, ${catalog.meta.verseCount} verses)`,
+    `Wrote ${OUT_FILE} (${books.length} books, ${verses.length} verses)`,
   );
-  if (!EXPECTED_SHA256) {
-    console.log(
-      '\nPin this checksum by setting KJV_SHA256=' + hash + ' in CI/scripts.',
-    );
+  if (!EXPECTED_JSON_SHA256) {
+    console.log('Pin with KJV_SHA256=' + hash);
   }
 }
 

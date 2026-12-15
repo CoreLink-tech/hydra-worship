@@ -92,7 +92,12 @@ export function parseReference(
   catalog: BibleCatalog,
 ): ParseResult {
   const s = input.trim().replace(/[–—]/g, '-').replace(/\s+/g, ' ');
-  const m = s.match(/^(.+?)\s+(\d+)(?::|\s+)(\d+(?:\s*-\s*\d+)?)?$/i);
+  // Chapter-only: "Psalm 23" / "1 Cor 13"
+  // Chapter+verse: "John 3:16" / "Jn 3 16" / "John 3:16-18"
+  const m =
+    s.match(/^(.+?)\s+(\d+):(\d+(?:\s*-\s*\d+)?)$/i) ||
+    s.match(/^(.+?)\s+(\d+)\s+(\d+(?:\s*-\s*\d+)?)$/i) ||
+    s.match(/^(.+?)\s+(\d+)$/i);
   if (!m)
     return {
       ok: false,
@@ -115,17 +120,22 @@ export function parseReference(
   if (!available)
     return { ok: false, reason: `Book is not available: ${book.name}` };
   const chapter = Number(m[2]);
-  if (!available.chapters.includes(chapter))
+  // chapters[] is verse-counts per chapter (index 0 = chapter 1).
+  const chapterCount = available.chapters.length;
+  if (!Number.isInteger(chapter) || chapter < 1 || chapter > chapterCount)
     return {
       ok: false,
       reason: `Chapter ${chapter} does not exist in ${available.name}`,
     };
-  const range = numbers(m[3] ?? '');
+  const versePart = m[3];
+  const range = numbers(versePart ?? '');
   const start = range[0];
   const end = range[1] ?? start;
-  const max = catalog.verses
+  const maxFromCounts = available.chapters[chapter - 1] ?? 0;
+  const maxFromVerses = catalog.verses
     .filter((x) => x.bookId === available.id && x.chapter === chapter)
     .reduce((maxVerse, x) => Math.max(maxVerse, x.verse), 0);
+  const max = Math.max(maxFromCounts, maxFromVerses);
   if (
     start !== undefined &&
     (start < 1 || end < start || (max > 0 && end > max))
@@ -210,8 +220,15 @@ function spokenNumberPhrase(value: string): string {
   return result === undefined ? value : String(result);
 }
 export function normalizeSpokenReference(input: string): string {
-  let s = input
-    .toLowerCase()
+  let s = input.toLowerCase();
+  // Strip common preaching preambles
+  s = s
+    .replace(
+      /^(?:please\s+)?(?:turn\s+(?:with\s+me\s+)?(?:to\s+)?|open\s+(?:your\s+bibles?\s+)?(?:to\s+)?|let(?:'s| us)\s+(?:turn|go|look)\s+(?:to\s+)?|we\s+(?:read|find)\s+(?:in\s+)?)/i,
+      '',
+    )
+    .replace(/\bthe\s+book\s+of\s+/g, ' ')
+    .replace(/\bthe\s+gospel\s+(?:according\s+to\s+|of\s+)/g, ' ')
     .replace(/\bchapter\b/g, ' ')
     .replace(/\bverses?\b/g, ':')
     .replace(/\bto\b/g, '-')
@@ -221,17 +238,22 @@ export function normalizeSpokenReference(input: string): string {
     .replace(/^psalm\b/, 'Psalms')
     .replace(/^psalms\b/, 'Psalms');
   const lower = s.toLowerCase();
+  // Prefer longest book name match anywhere near the start
   const book = BOOKS.map((entry) => entry[1])
     .sort((a, b) => b.length - a.length)
-    .find((name) => lower.startsWith(name.toLowerCase()));
+    .find((name) => {
+      const idx = lower.indexOf(name.toLowerCase());
+      return idx >= 0 && idx < 8;
+    });
   if (!book) return s.replace(/^./, (c) => c.toUpperCase());
+  const idx = lower.indexOf(book.toLowerCase());
   const rest = s
-    .slice(book.length)
+    .slice(idx + book.length)
     .trim()
     .replace(/\s*:\s*/g, ':')
     .replace(/\s*-\s*/g, '-');
   if (!rest.includes(':')) return `${book} ${spokenNumberPhrase(rest)}`;
   const [chapter, verses] = rest.split(':');
-  const verseParts = verses.split('-').map(spokenNumberPhrase);
+  const verseParts = (verses ?? '').split('-').map(spokenNumberPhrase);
   return `${book} ${spokenNumberPhrase(chapter)}:${verseParts.join('-')}`;
 }

@@ -1,25 +1,16 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
-export type AudienceCommand =
-  | {
-      type: 'show-slide';
-      payload: { slideId: string; text: string; footer?: string };
-    }
-  | { type: 'blank' }
-  | { type: 'logo' }
-  | { type: 'clear' };
-
 contextBridge.exposeInMainWorld('hydra', {
   platform: process.platform,
   isAudience: () =>
     new URLSearchParams(window.location.search).get('role') === 'audience',
 
-  sendAudienceCommand: (command: AudienceCommand) => {
+  sendAudienceCommand: (command: unknown) => {
     ipcRenderer.send('audience-command', command);
   },
 
-  onAudienceCommand: (handler: (command: AudienceCommand) => void) => {
-    const listener = (_: unknown, command: AudienceCommand) => handler(command);
+  onAudienceCommand: (handler: (command: unknown) => void) => {
+    const listener = (_: unknown, command: unknown) => handler(command);
     ipcRenderer.on('audience-command', listener);
     return () => ipcRenderer.removeListener('audience-command', listener);
   },
@@ -41,7 +32,9 @@ contextBridge.exposeInMainWorld('hydra', {
   loadBibleCatalog: (): Promise<unknown> =>
     ipcRenderer.invoke('load-bible-catalog'),
 
-  saveService: (service: unknown): Promise<{ ok: boolean; path?: string; error?: string }> =>
+  saveService: (
+    service: unknown,
+  ): Promise<{ ok: boolean; path?: string; error?: string }> =>
     ipcRenderer.invoke('save-service', service),
 
   loadService: (): Promise<{
@@ -60,13 +53,13 @@ contextBridge.exposeInMainWorld('hydra', {
   speechStop: () => ipcRenderer.invoke('speech-stop'),
   speechTestWav: (opts: { path: string; fakeTranscript?: string }) =>
     ipcRenderer.invoke('speech-test-wav', opts),
-  importMedia: (sourcePath: string) =>
-    ipcRenderer.invoke('import-media', sourcePath),
-  chooseMediaFile: () => ipcRenderer.invoke('choose-media-file'),
-
   onSpeechEvent: (handler: (msg: unknown) => void) => {
     const listener = (_: unknown, msg: unknown) => handler(msg);
     ipcRenderer.on('speech-event', listener);
     return () => ipcRenderer.removeListener('speech-event', listener);
   },
+
+  importMedia: (sourcePath: string) =>
+    ipcRenderer.invoke('import-media', sourcePath),
+  chooseMediaFile: () => ipcRenderer.invoke('choose-media-file'),
 });

@@ -82,3 +82,11 @@ never pulls `node:fs`.
 Speech capture and ASR run in a forked child process (`worker-stub.mjs`). If
 the worker exits, main and audience windows keep running and the worker is
 restarted after a short delay. Auto mode is opt-in and off at startup.
+
+## D-0017 — KJV provenance is eBible eng-kjv2006
+
+The bundled KJV is downloaded from eBible.org `eng-kjv2006_vpl.zip` (Crosswire /
+eBible standardized 1769 text, protocanon only). This preserves traditional
+`LORD` orthography for the divine name. midvash was dropped because it
+normalized LORD→Lord. D-0011/D-0012 are superseded by this decision for the
+concrete source URL and checksum recorded in THIRD_PARTY.md.

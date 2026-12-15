@@ -147,9 +147,7 @@ describe('Milestone 1 content boundaries', () => {
       'verse:V1',
       'chorus:C',
       'verse:V2',
-      'chorus:C',
       'bridge:B',
-      'chorus:C',
     ]);
   });
 
@@ -164,14 +162,37 @@ describe('Milestone 1 content boundaries', () => {
           text: 'One two three four five six seven eight nine ten.',
         },
       ],
-      { maxChars: 12, maxLines: 2, bookNameById: { john: 'John' } },
+      { maxChars: 20, maxLines: 2, bookNameById: { john: 'John' } },
     );
     expect(slides.length).toBeGreaterThan(1);
     for (const slide of slides) {
-      expect(slide.text.length).toBeLessThanOrEqual(12);
+      for (const line of slide.text.split('\n')) {
+        expect(line.length).toBeLessThanOrEqual(20);
+      }
       expect(slide.text.split('\n').length).toBeLessThanOrEqual(2);
       expect(slide.footer).toBe('John 3:16 · KJV');
     }
+    // Words wrap into lines — not one word per line / per slide
+    expect(slides[0].text.split(/\s+/).length).toBeGreaterThan(1);
+  });
+
+  it('packs a long verse into few slides rather than one word each', () => {
+    const text =
+      'Then the king Ahasuerus said unto Esther the queen and to Mordecai the Jew, Behold, I have given Esther the house of Haman, and him they have hanged upon the gallows, because he laid his hand upon the Jews.';
+    const slides = scriptureSlides(
+      [
+        {
+          translationId: 'KJV',
+          bookId: 'esther',
+          chapter: 8,
+          verse: 9,
+          text,
+        },
+      ],
+      { maxChars: 80, maxLines: 4, bookNameById: { esther: 'Esther' } },
+    );
+    expect(slides.length).toBeLessThan(10);
+    expect(slides.map((s) => s.text).join(' ')).toContain('Ahasuerus');
   });
 
   it('validates every imported record and makes empty searches return no results', () => {

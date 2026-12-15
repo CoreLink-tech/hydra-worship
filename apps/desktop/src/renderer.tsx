@@ -59,7 +59,8 @@ type LiveState =
   | { kind: 'empty' }
   | { kind: 'blank' }
   | { kind: 'logo' }
-  | { kind: 'slide'; slide: Slide };
+  | { kind: 'slide'; slide: Slide }
+  | { kind: 'media'; path: string; mediaType: 'image' | 'video' };
 
 const EMPTY_CATALOG: BibleCatalog = { books: [], verses: [] };
 
@@ -94,6 +95,11 @@ function AudienceView() {
             footer: c.payload.footer,
           },
         });
+      } else if (c.type === 'show-media' && c.payload?.path) {
+        const path = c.payload.path as string;
+        const mediaType =
+          /\.(mp4|webm|mov)$/i.test(path) ? 'video' : 'image';
+        setLive({ kind: 'media', path, mediaType });
       }
     });
     return () => unsub?.();
@@ -106,6 +112,20 @@ function AudienceView() {
     return (
       <div className="audience logo">
         <div className="logo-mark">Hydra.AI Worship</div>
+      </div>
+    );
+  }
+  if (live.kind === 'media') {
+    if (live.mediaType === 'video') {
+      return (
+        <div className="audience media">
+          <video src={live.path} autoPlay controls style={{ maxWidth: '100%', maxHeight: '100%' }} />
+        </div>
+      );
+    }
+    return (
+      <div className="audience media">
+        <img src={live.path} alt="" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
       </div>
     );
   }
@@ -134,8 +154,11 @@ function OperatorApp() {
   const [autoMode, setAutoMode] = useState(false);
   const [speechLog, setSpeechLog] = useState<string>('Speech: idle');
   const [announcementText, setAnnouncementText] = useState('');
+  const [mediaPreview, setMediaPreview] = useState<{ path: string } | null>(null);
 
   const typingRef = useRef(false);
+  const controller = useMemo(() => new CommandController(), []);
+
   useEffect(() => {
     const unsub = window.hydra?.onSpeechEvent?.((msg: unknown) => {
       const m = msg as { type?: string; message?: string; reference?: { normalized?: string }; transcript?: string };
@@ -216,12 +239,21 @@ function OperatorApp() {
 
 
 
-  const controller = useMemo(() => new CommandController(), []);
-
   const handleCommand = useCallback(
     (command: Command) => {
       switch (command.type) {
         case 'go-live': {
+          if (mediaPreview && !previewSlides.length) {
+            const path = mediaPreview.path;
+            const mediaType = /\.(mp4|webm|mov)$/i.test(path) ? 'video' : 'image';
+            setLive({ kind: 'media', path, mediaType });
+            window.hydra?.sendAudienceCommand?.({
+              type: 'show-media',
+              payload: { path },
+            });
+            setStatus(`Live media`);
+            break;
+          }
           const slide = previewSlides[previewIndex];
           if (!slide) {
             setStatus('Nothing to send live');
@@ -308,6 +340,11 @@ function OperatorApp() {
             setPreviewSlides([payload.slide]);
             setPreviewIndex(0);
             setStatus(`Loaded: ${item.title}`);
+          } else if (item.type === 'media' && (payload as { path?: string })?.path) {
+            setMediaPreview({ path: (payload as { path: string }).path });
+            setPreviewSlides([]);
+            setPreviewIndex(0);
+            setStatus(`Loaded media: ${item.title}`);
           } else {
             setStatus(`Item has no slides: ${item.title}`);
           }
@@ -317,7 +354,7 @@ function OperatorApp() {
           break;
       }
     },
-    [catalog, previewIndex, previewSlides, service.items],
+    [catalog, previewIndex, previewSlides, service.items, mediaPreview],
   );
 
   // Keep controller handler fresh
@@ -339,12 +376,16 @@ function OperatorApp() {
         return;
       }
       const key = e.key;
-      if (key === 'ArrowRight' || key === ' ') {
+      if (key === 'ArrowRight') {
         e.preventDefault();
         controller.dispatch({ type: 'next' });
       } else if (key === 'ArrowLeft') {
         e.preventDefault();
         controller.dispatch({ type: 'previous' });
+      } else if (key === ' ' || key === 'Spacebar') {
+        // Space = GO LIVE (not Next)
+        e.preventDefault();
+        controller.goLive({ slideId: previewSlides[previewIndex]?.id ?? '' });
       } else if (key === 'b' || key === 'B') {
         e.preventDefault();
         controller.dispatch({ type: 'blank' });
@@ -355,8 +396,9 @@ function OperatorApp() {
         e.preventDefault();
         controller.dispatch({ type: 'clear' });
       } else if (key === 'Escape') {
+        // Esc cancels pending auto/countdown only — never clears the audience
         e.preventDefault();
-        controller.dispatch({ type: 'clear' });
+        setStatus('Cancelled');
       } else if (key === 'Enter' && e.ctrlKey) {
         e.preventDefault();
         controller.goLive({ slideId: previewSlides[previewIndex]?.id ?? '' });
@@ -737,7 +779,7 @@ function OperatorApp() {
             </button>
           </nav>
           <p className="muted">
-            Keys: ← → Space · B blank · L logo · C / Esc clear · Ctrl+Enter live
+            Keys: ← → · Space GO LIVE · B blank · L logo · C clear · Esc cancel · Ctrl+Enter live
             (disabled while typing)
           </p>
         </article>
