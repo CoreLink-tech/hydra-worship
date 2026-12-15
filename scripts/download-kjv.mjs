@@ -168,7 +168,19 @@ async function main() {
   const zipBuf = await readFile(zipPath);
   console.log('ZIP SHA-256:', sha256(zipBuf));
 
-  execFileSync('unzip', ['-qo', zipPath, '-d', work]);
+  if (process.platform === 'win32') {
+    execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-Command',
+        `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${work.replace(/'/g, "''")}' -Force`,
+      ],
+      { stdio: 'inherit' },
+    );
+  } else {
+    execFileSync('unzip', ['-qo', zipPath, '-d', work], { stdio: 'inherit' });
+  }
   const vplPath = join(work, 'eng-kjv2006_vpl.txt');
   const vplText = await readFile(vplPath, 'utf8');
   const { books, verses } = parseVpl(vplText);
