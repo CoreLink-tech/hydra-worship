@@ -12,8 +12,6 @@ import { createHash } from 'node:crypto';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createWriteStream } from 'node:fs';
-import { pipeline } from 'node:stream/promises';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 
@@ -105,8 +103,8 @@ function sha256(buf) {
 async function download(url, dest) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Download failed ${res.status}: ${url}`);
-  const file = createWriteStream(dest);
-  await pipeline(res.body, file);
+  const buf = Buffer.from(await res.arrayBuffer());
+  await writeFile(dest, buf);
 }
 
 function parseVpl(text) {
